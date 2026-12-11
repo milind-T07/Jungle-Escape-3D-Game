@@ -1,4 +1,5 @@
 import { FaceLandmarker, FilesetResolver, NormalizedLandmark } from '@mediapipe/tasks-vision';
+import { getMediaPipePaths } from '../utils/mediapipePaths';
 import { OneEuroFilter3D } from './OneEuroFilter';
 
 export interface FaceFrameAnalysis {
@@ -30,11 +31,10 @@ export class FaceTrackingManager {
 
   async ensureLoaded(): Promise<void> {
     if (this.landmarker) return;
-    const wasmPaths = ['./mediapipe/wasm', 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/wasm'];
-    const modelPaths = [
-      './mediapipe/face_landmarker.task',
-      'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task',
-    ];
+    const { wasmPaths, modelPaths } = getMediaPipePaths(
+      'face_landmarker.task',
+      'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task'
+    );
 
     let vision = null;
     for (const wp of wasmPaths) {

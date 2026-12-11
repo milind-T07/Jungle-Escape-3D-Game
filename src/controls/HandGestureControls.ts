@@ -1,4 +1,5 @@
 import { FilesetResolver, HandLandmarker, NormalizedLandmark } from '@mediapipe/tasks-vision';
+import { getMediaPipePaths } from '../utils/mediapipePaths';
 import { PlayerAction } from '../game/GameState';
 
 export type DetectedGesture = 'NEUTRAL' | 'LEFT' | 'RIGHT' | 'JUMP' | 'SLIDE' | 'NO FINGER';
@@ -226,14 +227,10 @@ export class HandGestureControls {
   async ensureModelLoaded(): Promise<void> {
     if (this.landmarker) return;
 
-    const wasmPaths = [
-      './mediapipe/wasm',
-      'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/wasm',
-    ];
-    const modelPaths = [
-      './mediapipe/hand_landmarker.task',
-      'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
-    ];
+    const { wasmPaths, modelPaths } = getMediaPipePaths(
+      'hand_landmarker.task',
+      'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task'
+    );
 
     let vision = null;
     for (const wasmPath of wasmPaths) {

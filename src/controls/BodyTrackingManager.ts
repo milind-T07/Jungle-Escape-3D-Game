@@ -1,4 +1,5 @@
 import { FilesetResolver, NormalizedLandmark, PoseLandmarker } from '@mediapipe/tasks-vision';
+import { getMediaPipePaths } from '../utils/mediapipePaths';
 import { GameSemanticCommand } from './GestureSettingsManager';
 import { OneEuroFilter2D } from './OneEuroFilter';
 
@@ -39,11 +40,10 @@ export class BodyTrackingManager {
 
   async ensureLoaded(): Promise<void> {
     if (this.landmarker) return;
-    const wasmPaths = ['./mediapipe/wasm', 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/wasm'];
-    const modelPaths = [
-      './mediapipe/pose_landmarker_lite.task',
-      'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',
-    ];
+    const { wasmPaths, modelPaths } = getMediaPipePaths(
+      'pose_landmarker_lite.task',
+      'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task'
+    );
 
     let vision = null;
     for (const wp of wasmPaths) {

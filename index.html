@@ -14,6 +14,7 @@
       href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;900&family=Outfit:wght@400;600;700;800&display=swap"
       rel="stylesheet"
     />
+    <link rel="stylesheet" href="./runtime/game.css" />
   </head>
   <body>
     <div id="app">
@@ -520,9 +521,9 @@
 
     <div id="vite-warning" style="display:none;position:fixed;inset:0;z-index:9999;background:#091510;color:#fff;font-family:system-ui,sans-serif;place-items:center;padding:24px;text-align:center;">
       <div style="max-width:500px;border:1px solid #f4c44e;border-radius:16px;padding:24px;background:#0f2119;">
-        <h2 style="margin:0 0 10px;color:#ffe484;">Run via Vite Dev Server</h2>
+        <h2 style="margin:0 0 10px;color:#ffe484;">Serve via Local Live Server</h2>
         <p style="margin:0;line-height:1.5;color:#cfd8d3;">
-          Run <code>npm run dev</code> and open <strong>http://localhost:5173/</strong> (or open <code>dist/index.html</code>).
+          Right-click <code>index.html</code> and choose <strong>Open with Live Server (Go Live)</strong> (or run <code>npm run dev</code>). Opening directly via <code>file://</code> is blocked by browser module security.
         </p>
       </div>
     </div>
@@ -532,8 +533,8 @@
           var w = document.getElementById('vite-warning');
           if (w) w.style.display = 'grid';
         }
-      }, 600);
+      }, 1500);
     </script>
-    <script type="module" src="/src/main.ts"></script>
+    <script type="module" src="./runtime/game.js"></script>
   </body>
 </html>
