@@ -390,6 +390,7 @@ export class Game {
 
   private prepareRun(immediate: boolean): void {
     this.audio.unlock();
+    this.gestureFusion.resetGesturePauseToggle();
     this.player.setCharacter(this.storage.getSettings().selectedCharacter);
     this.resetWorldObjects(false);
 
@@ -532,11 +533,16 @@ export class Game {
 
   private setPhase(phase: GamePhase): void {
     this.phase = phase;
+    // Clear focus from any button (e.g. Play / Pause / Restart) so pressing Space to jump never triggers it again
+    if (document.activeElement instanceof HTMLButtonElement) {
+      document.activeElement.blur();
+    }
     this.keyboard.setEnabled(phase === 'playing' && this.activeControlMode === 'keyboard');
     this.mouse.setEnabled(phase === 'playing' && this.activeControlMode === 'mouse');
 
     const playingVision = phase === 'playing' && this.gestureFusion.isVisionMode(this.activeControlMode);
     this.gestureFusion.setDispatchEnabled(playingVision);
+    this.gestureFusion.setInActiveRun(phase === 'playing');
 
     this.hud.updateVisibility(phase, this.activeControlMode);
 

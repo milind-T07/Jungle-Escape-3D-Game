@@ -56,6 +56,7 @@ export class GestureFusionManager {
 
   private running = false;
   private dispatchEnabled = false;
+  private inActiveRun = false;
   private gesturePausedToggle = false;
   private rafId = 0;
   private lastVideoTime = -1;
@@ -122,6 +123,14 @@ export class GestureFusionManager {
       this.awaitingFingerNeutral = false;
       this.awaitingHeadNeutral = false;
     }
+  }
+
+  setInActiveRun(inRun: boolean): void {
+    this.inActiveRun = inRun;
+  }
+
+  resetGesturePauseToggle(): void {
+    this.gesturePausedToggle = false;
   }
 
   setLearningRange(enabled: boolean): void {
@@ -372,15 +381,22 @@ export class GestureFusionManager {
 
     let poseResult: { currentPose: RecognizedHandPose; triggeredCommand: GameSemanticCommand | null } | null = null;
     if (this.lastHandAnalysis && (mode === 'hand-pose' || mode === 'combined')) {
+      // In Combined mode during gameplay, suppress transient Open_Palm/Closed_Fist so finger/hand motion never auto-pauses
       const effectivePoseMap =
         mode === 'combined'
-          ? { ...this.settings.mappings.handPoseMap, Pointing_Up: 'none' as const }
+          ? {
+              ...this.settings.mappings.handPoseMap,
+              Pointing_Up: 'none' as const,
+              Open_Palm: 'none' as const,
+              Closed_Fist: 'none' as const,
+            }
           : this.settings.mappings.handPoseMap;
       poseResult = this.handPose.evaluate(
         this.lastHandAnalysis,
         effectivePoseMap,
         now,
-        this.settings.handPoseMinConfidence
+        this.settings.handPoseMinConfidence,
+        this.inActiveRun ? 3 : 0
       );
       this.lastPoseResult = poseResult;
       confidence = Math.max(confidence, poseResult.currentPose.confidence);
@@ -429,8 +445,10 @@ export class GestureFusionManager {
 
     if (poseResult?.triggeredCommand) {
       if (poseResult.triggeredCommand === 'toggle-gesture') {
-        this.gesturePausedToggle = !this.gesturePausedToggle;
-        pendingCommands.push({ cmd: 'toggle-gesture', prio: 100, conf: poseResult.currentPose.confidence, src: 'HandPose' });
+        if (this.dispatchEnabled) {
+          this.gesturePausedToggle = !this.gesturePausedToggle;
+          pendingCommands.push({ cmd: 'toggle-gesture', prio: 100, conf: poseResult.currentPose.confidence, src: 'HandPose' });
+        }
       } else {
         const prio = poseResult.triggeredCommand === 'pause' ? 95 : 85;
         pendingCommands.push({ cmd: poseResult.triggeredCommand, prio, conf: poseResult.currentPose.confidence, src: 'HandPose' });

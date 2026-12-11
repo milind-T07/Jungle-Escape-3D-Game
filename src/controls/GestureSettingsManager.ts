@@ -51,7 +51,7 @@ export class GestureSettingsManager {
     faceExprMap: {
       smile: 'bonus',
       eyebrow_raise: 'special',
-      double_blink: 'pause',
+      double_blink: 'none',
       double_nod: 'boost',
     },
     bodyPoseMap: {

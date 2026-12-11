@@ -28,7 +28,8 @@ export class HandPoseRecognizer {
     analysis: HandFrameAnalysis,
     poseMap: Record<string, GameSemanticCommand | 'none'>,
     nowMs: number,
-    minConfidence = 0.62
+    minConfidence = 0.62,
+    extraPauseHoldFrames = 0
   ): { currentPose: RecognizedHandPose; triggeredCommand: GameSemanticCommand | null } {
     if (analysis.handCount === 0) {
       this.candidatePose = 'None';
@@ -122,11 +123,15 @@ export class HandPoseRecognizer {
     }
 
     const mappedCommand = poseMap[poseKey] ?? 'none';
+    const requiredFrames =
+      mappedCommand === 'pause' || mappedCommand === 'toggle-gesture'
+        ? this.debounceFrames + extraPauseHoldFrames
+        : this.debounceFrames;
     let triggeredCommand: GameSemanticCommand | null = null;
 
     if (poseKey !== 'None') {
-      if (this.consecutiveFrames < this.debounceFrames) {
-        reason += ` • debouncing ${this.consecutiveFrames}/${this.debounceFrames}`;
+      if (this.consecutiveFrames < requiredFrames) {
+        reason += ` • debouncing ${this.consecutiveFrames}/${requiredFrames}`;
       } else if (poseKey === this.lastFiredPose) {
         reason += ' • locked (release pose)';
       } else if (nowMs - this.lastFireTimeMs < this.cooldownMs) {

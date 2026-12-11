@@ -41,7 +41,13 @@ export class KeyboardControls {
       return;
     }
 
-    if (!this.enabled) return;
+    if (!this.enabled) {
+      // Never let Space click a previously focused UI button while on HUD / menus
+      if (e.code === 'Space' && document.activeElement?.tagName === 'BUTTON') {
+        e.preventDefault();
+      }
+      return;
+    }
 
     switch (e.code) {
       case 'ArrowLeft':
