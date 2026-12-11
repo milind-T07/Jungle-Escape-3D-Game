@@ -1,0 +1,20 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+  <Style src="JungleEscape.uss" />
+  <ui:VisualElement name="hud-root" class="hud-root">
+    <ui:VisualElement class="hud-cluster">
+      <ui:VisualElement class="hud-pill">
+        <ui:Label text="DISTANCE" class="hud-label" />
+        <ui:Label name="hud-distance" text="0 m" class="hud-value" />
+      </ui:VisualElement>
+      <ui:VisualElement class="hud-pill">
+        <ui:Label text="COINS" class="hud-label" />
+        <ui:Label name="hud-coins" text="0" class="hud-value" />
+      </ui:VisualElement>
+      <ui:VisualElement class="hud-pill">
+        <ui:Label text="SPEED" class="hud-label" />
+        <ui:Label name="hud-speed" text="14.0 m/s" class="hud-value" />
+      </ui:VisualElement>
+    </ui:VisualElement>
+    <ui:Button name="hud-pause-btn" text="PAUSE" class="hud-pill hud-value" />
+  </ui:VisualElement>
+</ui:UXML>

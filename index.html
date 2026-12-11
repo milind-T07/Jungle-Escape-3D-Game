@@ -73,16 +73,18 @@
         </div>
       </div>
 
-      <!-- Small Corner Webcam Fingertip Preview (Finger Mode Only) -->
-      <aside id="webcam-corner-widget" class="webcam-corner hidden" aria-label="Finger tracking preview">
+      <!-- Small Floating Multi-Modal Camera Preview -->
+      <aside id="webcam-corner-widget" class="webcam-corner hidden" aria-label="AI gesture tracking preview">
         <div class="webcam-corner-header">
           <span id="corner-cam-dot" class="status-dot"></span>
-          <span id="corner-cam-label">INDEX</span>
+          <span id="corner-cam-label">TRACKING</span>
+          <span id="corner-cam-conf" class="conf-badge">0%</span>
+          <button id="corner-cam-calibrate" class="mini-cam-btn" type="button">CAL</button>
           <button id="corner-cam-toggle" class="mini-cam-btn" type="button">STOP</button>
         </div>
         <div class="webcam-canvas-wrap">
           <video id="webcam-video" autoplay playsinline muted></video>
-          <canvas id="webcam-overlay" width="220" height="165"></canvas>
+          <canvas id="webcam-overlay" width="240" height="180"></canvas>
           <div id="corner-gesture-pill" class="gesture-pill">NEUTRAL</div>
         </div>
       </aside>
@@ -135,11 +137,15 @@
               <button id="btn-char-action" class="btn btn-secondary btn-sm hidden" type="button">UNLOCK</button>
             </div>
 
-            <!-- Controls Selection -->
+            <!-- 7 Control Modes -->
             <div class="control-select-group" role="group" aria-label="Control Mode">
               <button class="ctrl-pill" type="button" data-mode="keyboard">⌨️ KEYBOARD</button>
-              <button class="ctrl-pill" type="button" data-mode="gesture">☝️ FINGER AI</button>
-              <button class="ctrl-pill" type="button" data-mode="mouse">🖱️ MOUSE</button>
+              <button class="ctrl-pill" type="button" data-mode="mouse">📱 TOUCH / MOUSE</button>
+              <button class="ctrl-pill" type="button" data-mode="gesture">☝️ FINGER</button>
+              <button class="ctrl-pill" type="button" data-mode="hand-pose">🖐️ HAND POSE</button>
+              <button class="ctrl-pill" type="button" data-mode="head">🙂 HEAD</button>
+              <button class="ctrl-pill" type="button" data-mode="body">🧍 BODY</button>
+              <button class="ctrl-pill" type="button" data-mode="combined">⚡ COMBINED</button>
             </div>
 
             <!-- Large PLAY Button -->
@@ -147,10 +153,13 @@
               PLAY
             </button>
 
-            <!-- Compact Footer Row for Daily Challenge & Rewards -->
+            <!-- Compact Footer Row -->
             <div class="menu-compact-footer">
               <span id="menu-daily-summary" class="daily-chip">Daily Challenge</span>
-              <button id="btn-open-rewards" class="link-btn" type="button">Rewards &amp; Upgrades</button>
+              <div class="footer-links-group">
+                <button id="btn-open-gesture-test" class="link-btn" type="button">Gesture Lab</button>
+                <button id="btn-open-rewards" class="link-btn" type="button">Rewards</button>
+              </div>
             </div>
           </div>
 
@@ -160,13 +169,13 @@
           </div>
         </section>
 
-        <!-- Finger Gesture Setup & Calibration Screen -->
-        <section id="screen-calibration" class="screen-panel hidden" aria-label="Finger Gesture Calibration">
+        <!-- Vision Setup & Calibration Screen (Head / Finger / Combined) -->
+        <section id="screen-calibration" class="screen-panel hidden" aria-label="Gesture Calibration">
           <div class="glass-card calibration-card">
             <div class="panel-header row-header">
               <div>
-                <h2>INDEX FINGER CALIBRATION</h2>
-                <p class="muted-text">Keep your wrist relaxed. Move only your index finger Left, Right, Up, or Down.</p>
+                <h2 id="cal-title">HEAD MOVEMENT CALIBRATION</h2>
+                <p id="cal-subtitle" class="muted-text">Look straight at the camera, calibrate neutral, and move Left, Right, Up, or Down.</p>
               </div>
               <span id="cal-perm-status" class="perm-badge">PERMISSION: PROMPT</span>
             </div>
@@ -180,11 +189,11 @@
                     <span class="status-dot"></span>
                     <span id="cal-tracking-text">Initializing...</span>
                   </div>
-                  <div id="cal-detected-gesture" class="cal-gesture-overlay">NO FINGER</div>
+                  <div id="cal-detected-gesture" class="cal-gesture-overlay">NEUTRAL</div>
                 </div>
 
                 <div id="cal-lowlight-hint" class="cal-hint-box hidden">
-                  Improve front lighting so your index finger is clearly visible.
+                  Improve front lighting so your face/finger is clearly visible.
                 </div>
 
                 <div id="cal-error-box" class="cal-error-box hidden" role="alert">
@@ -199,51 +208,66 @@
                   <button id="btn-cal-start-cam" class="btn btn-secondary btn-sm" type="button">START CAMERA</button>
                   <button id="btn-cal-stop-cam" class="btn btn-ghost btn-sm" type="button">STOP CAMERA</button>
                   <button id="btn-cal-recalibrate" class="btn btn-primary btn-sm" type="button">CALIBRATE NEUTRAL</button>
+                  <button id="btn-cal-reset" class="btn btn-ghost btn-sm" type="button">RESET</button>
+                  <button id="btn-cal-save-pose" class="btn btn-ghost btn-sm" type="button">SAVE CUSTOM POSE</button>
                 </div>
               </div>
 
               <div class="calibration-info-col">
                 <div class="cal-telemetry-box">
                   <div class="telemetry-row">
-                    <span>Finger Offset</span>
-                    <strong id="cal-pos-readout">0.00, 0.00</strong>
+                    <span>Tracking Confidence</span>
+                    <strong id="cal-confidence-readout">0%</strong>
+                  </div>
+                  <div class="telemetry-row">
+                    <span id="cal-pos-label">Head Angle (Yaw, Pitch)</span>
+                    <strong id="cal-pos-readout">0.0°, 0.0°</strong>
                   </div>
                   <div class="telemetry-row">
                     <span>Learned Range</span>
-                    <strong id="cal-range-readout">L:0.00 R:0.00 U:0.00 D:0.00</strong>
+                    <strong id="cal-range-readout">L:0 R:0 U:0 D:0</strong>
                   </div>
                   <div class="telemetry-row">
-                    <span>Sensitivity</span>
+                    <span>Sensitivity Preset</span>
+                    <select id="cal-preset-select" class="temple-select" aria-label="Sensitivity preset">
+                      <option value="low">Low Sensitivity</option>
+                      <option value="medium" selected>Medium Sensitivity</option>
+                      <option value="high">High Sensitivity</option>
+                      <option value="custom">Custom</option>
+                    </select>
+                  </div>
+                  <div class="telemetry-row">
+                    <span>Custom Threshold</span>
                     <div class="slider-group">
-                      <input id="cal-threshold-slider" type="range" min="14" max="55" value="28" />
-                      <output id="cal-threshold-val">0.28</output>
+                      <input id="cal-threshold-slider" type="range" min="6" max="26" value="13" />
+                      <output id="cal-threshold-val">13°</output>
                     </div>
                   </div>
                   <div class="telemetry-row">
                     <span>Cooldown</span>
                     <div class="slider-group">
-                      <input id="cal-cooldown-slider" type="range" min="300" max="800" step="20" value="480" />
-                      <output id="cal-cooldown-val">480 ms</output>
+                      <input id="cal-cooldown-slider" type="range" min="300" max="900" step="25" value="500" />
+                      <output id="cal-cooldown-val">500 ms</output>
                     </div>
                   </div>
                 </div>
 
                 <div id="cal-confirm-status" class="cal-confirm-banner">
-                  Hold hand still &amp; click Calibrate Neutral
+                  Look straight at camera &amp; click Calibrate Neutral
                 </div>
 
                 <div class="gesture-checklist">
                   <div class="gesture-test-item" id="test-left">
-                    <span class="test-icon">◀</span><strong>Index Finger Left</strong><span class="test-status">TEST</span>
+                    <span class="test-icon">◀</span><strong id="test-left-label">Move Head Left</strong><span class="test-status">TEST</span>
                   </div>
                   <div class="gesture-test-item" id="test-right">
-                    <span class="test-icon">▶</span><strong>Index Finger Right</strong><span class="test-status">TEST</span>
+                    <span class="test-icon">▶</span><strong id="test-right-label">Move Head Right</strong><span class="test-status">TEST</span>
                   </div>
                   <div class="gesture-test-item" id="test-jump">
-                    <span class="test-icon">▲</span><strong>Index Finger Up (Jump)</strong><span class="test-status">TEST</span>
+                    <span class="test-icon">▲</span><strong id="test-jump-label">Move Head Up (Jump)</strong><span class="test-status">TEST</span>
                   </div>
                   <div class="gesture-test-item" id="test-slide">
-                    <span class="test-icon">▼</span><strong>Index Finger Down (Slide)</strong><span class="test-status">TEST</span>
+                    <span class="test-icon">▼</span><strong id="test-slide-label">Move Head Down (Slide)</strong><span class="test-status">TEST</span>
                   </div>
                 </div>
               </div>
@@ -252,6 +276,132 @@
             <div class="panel-footer">
               <button id="btn-cal-back" class="btn btn-ghost" type="button">BACK</button>
               <button id="btn-cal-start" class="btn btn-primary btn-lg" type="button">START RUN</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Dedicated Gesture Debugging & Testing Mode Screen -->
+        <section id="screen-gesture-test" class="screen-panel hidden" aria-label="Gesture Debugging and Testing Lab">
+          <div class="glass-card calibration-card">
+            <div class="panel-header row-header">
+              <div>
+                <h2>AI GESTURE DEBUGGER &amp; TESTING LAB</h2>
+                <p class="muted-text">Inspect 21 landmarks, fingertip, palm center, finger extensions, confidence, and debug reasons. Test all 10 finger &amp; hand gestures individually.</p>
+              </div>
+              <span id="gtest-live-status" class="perm-badge">READY</span>
+            </div>
+
+            <div class="calibration-layout">
+              <div class="calibration-camera-col">
+                <div class="cal-video-box">
+                  <video id="gtest-video" autoplay playsinline muted></video>
+                  <canvas id="gtest-canvas" width="500" height="375"></canvas>
+                  <div id="gtest-detected-cmd" class="cal-gesture-overlay">NONE</div>
+                </div>
+                <div class="cal-controls-row">
+                  <button id="btn-gtest-start-cam" class="btn btn-secondary btn-sm" type="button">START CAMERA</button>
+                  <button id="btn-gtest-calibrate" class="btn btn-ghost btn-sm" type="button">CALIBRATE NEUTRAL</button>
+                  <button id="btn-gtest-clear-log" class="btn btn-ghost btn-sm" type="button">CLEAR LOG</button>
+                </div>
+
+                <!-- Live Finger Extension & Telemetry Debugger -->
+                <div class="gtest-debug-grid">
+                  <div class="telemetry-row">
+                    <span>Tracking Status</span>
+                    <strong id="dbg-tracking-status">IDLE</strong>
+                  </div>
+                  <div class="telemetry-row">
+                    <span>Hand / Threshold</span>
+                    <strong id="dbg-hand-thresh">Unknown • Thr 0.25</strong>
+                  </div>
+                  <div class="telemetry-row">
+                    <span>Detected / Confidence</span>
+                    <strong id="dbg-gesture-conf">NONE (0%)</strong>
+                  </div>
+                  <div class="telemetry-row">
+                    <span>Trigger Evaluation</span>
+                    <strong id="dbg-why-reason">Waiting for landmarks...</strong>
+                  </div>
+                </div>
+
+                <div class="finger-bars" id="dbg-finger-bars">
+                  <div class="fbar-item"><span>Thumb</span><div class="fbar-track"><i id="fbar-thumb"></i></div><b id="fval-thumb">0%</b></div>
+                  <div class="fbar-item"><span>Index</span><div class="fbar-track"><i id="fbar-index"></i></div><b id="fval-index">0%</b></div>
+                  <div class="fbar-item"><span>Middle</span><div class="fbar-track"><i id="fbar-middle"></i></div><b id="fval-middle">0%</b></div>
+                  <div class="fbar-item"><span>Ring</span><div class="fbar-track"><i id="fbar-ring"></i></div><b id="fval-ring">0%</b></div>
+                  <div class="fbar-item"><span>Pinky</span><div class="fbar-track"><i id="fbar-pinky"></i></div><b id="fval-pinky">0%</b></div>
+                </div>
+              </div>
+
+              <div class="calibration-info-col">
+                <div class="cal-telemetry-box">
+                  <div class="telemetry-row">
+                    <span>Test Mode</span>
+                    <select id="gtest-mode-select" class="temple-select">
+                      <option value="gesture">Index Finger Only</option>
+                      <option value="hand-pose">Hand Pose Only</option>
+                      <option value="combined">Combined (Finger + Pose + Head)</option>
+                      <option value="head">Face / Head Only (Preserved)</option>
+                      <option value="body">Body Gesture Only</option>
+                    </select>
+                  </div>
+                  <div class="telemetry-row">
+                    <span>Target Gesture (All 10+)</span>
+                    <select id="gtest-target-select" class="temple-select">
+                      <option value="left">1. Index Finger Left → Left Lane</option>
+                      <option value="right">2. Index Finger Right → Right Lane</option>
+                      <option value="jump">3. Index Finger Up → Jump</option>
+                      <option value="slide">4. Index Finger Down → Slide</option>
+                      <option value="pause">5. Open Palm → Pause</option>
+                      <option value="confirm">6. Closed Fist → Confirm</option>
+                      <option value="powerup">7. Thumbs Up → Power-Up</option>
+                      <option value="slide|Thumb_Down">8. Thumbs Down → Slide</option>
+                      <option value="shield">9. Victory Sign → Shield</option>
+                      <option value="select">10. Pinch → Select</option>
+                      <option value="special">11. Pointing Finger → Special</option>
+                    </select>
+                  </div>
+                  <div class="telemetry-row">
+                    <span>Pose Confidence Thr</span>
+                    <div class="slider-group">
+                      <input id="gtest-pose-conf-slider" type="range" min="45" max="90" value="62" />
+                      <output id="gtest-pose-conf-val">62%</output>
+                    </div>
+                  </div>
+                  <div class="telemetry-row">
+                    <span>Expected vs Triggered</span>
+                    <strong id="gtest-expected-status">Expected: LEFT • Triggered: NO</strong>
+                  </div>
+                  <div class="telemetry-row">
+                    <span>Test Condition</span>
+                    <select id="gtest-scenario-label" class="temple-select">
+                      <option value="Standard">Standard Right Hand</option>
+                      <option value="Left-Handed">Left-Handed User</option>
+                      <option value="Fast">Fast Flick Movement</option>
+                      <option value="Slow">Slow Deliberate Hold</option>
+                      <option value="Near / Far Distance">Near / Far Distance</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="cal-controls-row">
+                  <button id="btn-gtest-run-trial" class="btn btn-primary btn-sm" type="button">RUN 4s LIVE TRIAL</button>
+                  <button id="btn-gtest-run-20x" class="btn btn-secondary btn-sm" type="button">RUN 20x SEQUENCE</button>
+                  <button id="btn-gtest-reset-report" class="btn btn-ghost btn-sm" type="button">CLEAR REPORT</button>
+                </div>
+
+                <div id="gtest-report-box" class="gtest-report-box"></div>
+                <div class="gtest-why-wrap">
+                  <div class="gtest-why-title">DEBUG REASON LOG</div>
+                  <ul id="gtest-why-log" class="gtest-why-log">
+                    <li>Waiting for live camera or synthetic gesture evaluation...</li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+
+            <div class="panel-footer">
+              <button id="btn-gtest-back" class="btn btn-primary" type="button">BACK TO MENU</button>
             </div>
           </div>
         </section>

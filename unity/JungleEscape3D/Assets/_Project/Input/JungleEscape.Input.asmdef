@@ -1,0 +1,15 @@
+{
+  "name": "JungleEscape.Input",
+  "rootNamespace": "JungleEscape.Input",
+  "references": [
+    "JungleEscape.Core",
+    "Unity.InputSystem"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "noEngineReferences": false
+}

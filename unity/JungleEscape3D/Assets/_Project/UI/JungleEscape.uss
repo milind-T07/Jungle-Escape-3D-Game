@@ -1,0 +1,63 @@
+:root {
+  --jungle-panel: rgba(7, 16, 12, 0.82);
+  --jungle-card: rgba(12, 28, 21, 0.88);
+  --gold: rgb(244, 196, 78);
+  --gold-light: rgb(255, 228, 132);
+  --emerald: rgb(62, 224, 148);
+  --white: rgb(255, 255, 255);
+}
+
+.hud-root {
+  position: absolute;
+  left: 20px;
+  right: 20px;
+  top: 18px;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: flex-start;
+}
+
+.hud-cluster {
+  flex-direction: row;
+}
+
+.hud-pill {
+  background-color: rgba(5, 12, 9, 0.64);
+  border-color: rgba(244, 196, 78, 0.4);
+  border-width: 1px;
+  border-radius: 12px;
+  padding: 8px 14px;
+  margin-right: 10px;
+}
+
+.hud-label {
+  font-size: 10px;
+  color: var(--gold);
+  -unity-font-style: bold;
+}
+
+.hud-value {
+  font-size: 20px;
+  color: var(--white);
+  -unity-font-style: bold;
+}
+
+.menu-card {
+  width: 440px;
+  background-color: var(--jungle-panel);
+  border-color: rgba(244, 196, 78, 0.45);
+  border-width: 1px;
+  border-radius: 20px;
+  padding: 24px;
+  margin-left: 32px;
+}
+
+.play-btn {
+  background-color: var(--gold);
+  color: rgb(26, 16, 4);
+  font-size: 20px;
+  -unity-font-style: bold;
+  border-radius: 12px;
+  padding: 14px;
+  margin-top: 12px;
+}

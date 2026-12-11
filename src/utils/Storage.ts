@@ -5,6 +5,7 @@ import {
   ControlMode,
   GameMode,
   GraphicsQuality,
+  HeadSensitivityPreset,
   PowerUpType,
 } from '../game/GameState';
 
@@ -24,6 +25,9 @@ export interface GameSettings {
   preferredControl: ControlMode;
   gestureThreshold: number;
   gestureCooldownMs: number;
+  headSensitivityPreset: HeadSensitivityPreset;
+  headThresholdDeg: number;
+  headCooldownMs: number;
   doubleJumpEnabled: boolean;
   selectedCharacter: CharacterId;
   selectedEnvironment: BiomeType | 'auto';
@@ -98,6 +102,9 @@ const DEFAULT_SAVE: SaveData = {
     preferredControl: 'keyboard',
     gestureThreshold: 0.28,
     gestureCooldownMs: 480,
+    headSensitivityPreset: 'medium',
+    headThresholdDeg: 13,
+    headCooldownMs: 500,
     doubleJumpEnabled: true,
     selectedCharacter: 'default-adventurer',
     selectedEnvironment: 'auto',

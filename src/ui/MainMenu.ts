@@ -8,6 +8,7 @@ export interface MainMenuCallbacks {
   onSelectControlMode: (mode: ControlMode) => void;
   onPreviewCharacter: (id: CharacterId) => void;
   onUnlockCharacter: (id: CharacterId, cost: number) => void;
+  onOpenGestureTest: () => void;
   onOpenRewards: () => void;
   onOpenSettings: () => void;
   onButtonClickSound: () => void;
@@ -37,6 +38,7 @@ export class MainMenuUI {
 
     bindClick('btn-play', callbacks.onPlay);
     bindClick('menu-settings-btn', callbacks.onOpenSettings);
+    bindClick('btn-open-gesture-test', callbacks.onOpenGestureTest);
     bindClick('btn-open-rewards', callbacks.onOpenRewards);
 
     bindClick('btn-char-prev', () => {

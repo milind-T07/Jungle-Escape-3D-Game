@@ -3,6 +3,7 @@ export type GamePhase =
   | 'menu'
   | 'control-select'
   | 'calibration'
+  | 'gesture-test'
   | 'characters'
   | 'rewards'
   | 'howto'
@@ -12,7 +13,16 @@ export type GamePhase =
   | 'paused'
   | 'gameover';
 
-export type ControlMode = 'keyboard' | 'mouse' | 'gesture';
+export type ControlMode =
+  | 'keyboard'
+  | 'mouse'
+  | 'gesture'
+  | 'hand-pose'
+  | 'head'
+  | 'body'
+  | 'combined';
+
+export type HeadSensitivityPreset = 'low' | 'medium' | 'high' | 'custom';
 
 export type GraphicsQuality = 'low' | 'medium' | 'high';
 

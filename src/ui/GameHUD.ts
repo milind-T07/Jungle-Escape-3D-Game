@@ -1,9 +1,10 @@
-import { HandTrackingTelemetry } from '../controls/HandGestureControls';
+import { MultiModalTelemetry } from '../controls/GestureFusionManager';
 import { ActivePowerUpState, ControlMode, GamePhase, PowerUpType, RunStats } from '../game/GameState';
 
 export interface GameHUDCallbacks {
   onPause: () => void;
   onToggleCornerCamera: () => void;
+  onCalibrateCorner: () => void;
   onStartFromReady: () => void;
 }
 
@@ -30,7 +31,9 @@ export class GameHUD {
   private readonly cornerWidget = document.getElementById('webcam-corner-widget')!;
   private readonly cornerDot = document.getElementById('corner-cam-dot')!;
   private readonly cornerLabel = document.getElementById('corner-cam-label')!;
+  private readonly cornerConf = document.getElementById('corner-cam-conf')!;
   private readonly cornerToggleBtn = document.getElementById('corner-cam-toggle') as HTMLButtonElement;
+  private readonly cornerCalBtn = document.getElementById('corner-cam-calibrate') as HTMLButtonElement;
   private readonly cornerGesturePill = document.getElementById('corner-gesture-pill')!;
 
   readonly cornerVideo = document.getElementById('webcam-video') as HTMLVideoElement;
@@ -47,6 +50,10 @@ export class GameHUD {
     this.cornerToggleBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       callbacks.onToggleCornerCamera();
+    });
+    this.cornerCalBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      callbacks.onCalibrateCorner();
     });
     this.readyBanner.addEventListener('click', () => {
       callbacks.onStartFromReady();
@@ -73,16 +80,22 @@ export class GameHUD {
 
     if (phase === 'ready') {
       this.readyHint.textContent =
-        mode === 'gesture'
-          ? 'Hold Index Finger Neutral or Press Enter to Sprint'
+        mode === 'keyboard'
+          ? 'Press Enter, Space, or Click to Sprint'
           : mode === 'mouse'
-            ? 'Click Anywhere or Press Enter to Sprint'
-            : 'Press Enter, Space, or Click to Sprint';
+            ? 'Click Anywhere or Swipe to Sprint'
+            : 'Hold Neutral Pose or Press Enter to Sprint';
     }
 
     this.mouseBar.classList.toggle('hidden', !(mode === 'mouse' && phase === 'playing'));
 
-    const showCornerCam = mode === 'gesture' && (phase === 'ready' || phase === 'playing' || phase === 'paused');
+    const isVision =
+      mode === 'gesture' ||
+      mode === 'hand-pose' ||
+      mode === 'head' ||
+      mode === 'body' ||
+      mode === 'combined';
+    const showCornerCam = isVision && (phase === 'ready' || phase === 'playing' || phase === 'paused');
     this.cornerWidget.classList.toggle('hidden', !showCornerCam);
   }
 
@@ -91,7 +104,6 @@ export class GameHUD {
     this.coinsEl.textContent = stats.coins.toString();
     this.speedEl.textContent = `${stats.speedMetersPerSec.toFixed(1)} m/s`;
 
-    // High-speed motion blur vignette
     this.speedBlurOverlay.classList.toggle('active', boostActive || stats.speedMetersPerSec >= 23.5);
 
     if (this.transientToastTimer > 0) {
@@ -127,8 +139,9 @@ export class GameHUD {
     }
   }
 
-  updateWebcamTelemetry(t: HandTrackingTelemetry): void {
+  updateMultiModalTelemetry(t: MultiModalTelemetry): void {
     this.cornerToggleBtn.textContent = t.cameraActive ? 'STOP' : 'START';
+    this.cornerConf.textContent = `${Math.round(t.confidence * 100)}%`;
 
     if (!t.cameraActive) {
       this.cornerDot.classList.remove('online');
@@ -137,14 +150,9 @@ export class GameHUD {
       return;
     }
 
-    if (t.hasHand && t.indexClear) {
-      this.cornerDot.classList.add('online');
-      this.cornerLabel.textContent = `INDEX ${Math.round(t.confidence * 100)}%`;
-    } else {
-      this.cornerDot.classList.remove('online');
-      this.cornerLabel.textContent = t.hasHand ? 'UNCLEAR' : 'NO FINGER';
-    }
-
-    this.cornerGesturePill.textContent = t.gesture;
+    const ok = t.hasHand || t.hasFace || t.hasBody;
+    this.cornerDot.classList.toggle('online', ok);
+    this.cornerLabel.textContent = t.trackingStatus;
+    this.cornerGesturePill.textContent = t.recognizedGesture;
   }
 }

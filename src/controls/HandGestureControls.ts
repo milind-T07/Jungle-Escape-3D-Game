@@ -97,6 +97,7 @@ export class HandGestureControls {
   private readonly hysteresisFactor = 0.54;
 
   private awaitingNeutral = false;
+  private horizontalOnly = false;
   private lastTriggerTime = 0;
   private currentGesture: DetectedGesture = 'NO FINGER';
   private permissionStatus: PermissionStatus = 'prompt';
@@ -134,6 +135,83 @@ export class HandGestureControls {
   setGameplayDispatchEnabled(enabled: boolean): void {
     this.gameplayDispatchEnabled = enabled;
     if (enabled) this.awaitingNeutral = false;
+  }
+
+  setHorizontalOnly(enabled: boolean): void {
+    this.horizontalOnly = enabled;
+  }
+
+  processExternalFrame(
+    video: HTMLVideoElement,
+    now: number,
+    overlayCtx: CanvasRenderingContext2D | null,
+    w: number,
+    h: number
+  ): HandTrackingTelemetry | null {
+    if (!this.landmarker || video.readyState < 2) return null;
+    const result = this.landmarker.detectForVideo(video, now);
+    const landmarks = result.landmarks?.[0];
+    const score = result.handedness?.[0]?.[0]?.score ?? 0.85;
+
+    if (landmarks && landmarks.length >= 21 && score >= 0.58) {
+      const analysis = this.analyzeFingerLandmarks(landmarks);
+      if (analysis.indexClear) {
+        this.lostFrames = 0;
+        this.stableHandFrames += 1;
+        this.confidence = score;
+        this.lowLightHint = score < 0.72;
+        if (!this.hasHand || !this.indexClear) {
+          this.smoothedRelX = analysis.relX;
+          this.smoothedRelY = analysis.relY;
+          this.prevRelX = analysis.relX;
+          this.prevRelY = analysis.relY;
+          this.smoothedTipX = analysis.tipX;
+          this.smoothedTipY = analysis.tipY;
+          this.smoothedPalmX = analysis.palmX;
+          this.smoothedPalmY = analysis.palmY;
+          this.smoothedPalmScale = analysis.palmScale;
+          this.fingerTrail.length = 0;
+        } else {
+          const relAlpha = 0.44;
+          this.prevRelX = this.smoothedRelX;
+          this.prevRelY = this.smoothedRelY;
+          this.smoothedRelX += (analysis.relX - this.smoothedRelX) * relAlpha;
+          this.smoothedRelY += (analysis.relY - this.smoothedRelY) * relAlpha;
+          this.smoothedTipX += (analysis.tipX - this.smoothedTipX) * 0.5;
+          this.smoothedTipY += (analysis.tipY - this.smoothedTipY) * 0.5;
+          this.smoothedPalmX += (analysis.palmX - this.smoothedPalmX) * 0.35;
+          this.smoothedPalmY += (analysis.palmY - this.smoothedPalmY) * 0.35;
+          this.smoothedPalmScale += (analysis.palmScale - this.smoothedPalmScale) * 0.25;
+        }
+        this.hasHand = true;
+        this.indexClear = true;
+        this.fingerTrail.push({ x: this.smoothedTipX, y: this.smoothedTipY });
+        if (this.fingerTrail.length > 16) this.fingerTrail.shift();
+        if (this.stableHandFrames >= 4) this.evaluateFingerGesture(now);
+        else this.currentGesture = 'NEUTRAL';
+        if (overlayCtx) this.drawLandmarksOverlay(overlayCtx, w, h, landmarks);
+      } else {
+        this.markUnclearState(landmarks);
+        if (overlayCtx) this.drawLandmarksOverlay(overlayCtx, w, h, landmarks);
+      }
+    } else {
+      this.markUnclearState(null);
+    }
+    return this.buildTelemetry();
+  }
+
+  private markUnclearState(landmarks: NormalizedLandmark[] | null): void {
+    this.lostFrames += 1;
+    this.stableHandFrames = 0;
+    if (this.lostFrames > 4) {
+      this.hasHand = Boolean(landmarks);
+      this.indexClear = false;
+      this.confidence = 0;
+      this.currentGesture = 'NO FINGER';
+      this.awaitingNeutral = false;
+      this.fingerTrail.length = 0;
+      this.lowLightHint = this.lostFrames > 30;
+    }
   }
 
   attachRenderTarget(videoEl: HTMLVideoElement, canvasEl: HTMLCanvasElement): void {
@@ -528,7 +606,15 @@ export class HandGestureControls {
     let detected: DetectedGesture = 'NEUTRAL';
     let action: PlayerAction | null = null;
 
-    if (scoreX >= scoreY) {
+    if (this.horizontalOnly) {
+      if (dx < -threshX) {
+        detected = 'LEFT';
+        action = 'left';
+      } else if (dx > threshX) {
+        detected = 'RIGHT';
+        action = 'right';
+      }
+    } else if (scoreX >= scoreY) {
       if (dx < -threshX) {
         detected = 'LEFT';
         action = 'left';
@@ -575,6 +661,15 @@ export class HandGestureControls {
     ctx.restore();
 
     if (!landmarks) return;
+    this.drawLandmarksOverlay(ctx, w, h, landmarks);
+  }
+
+  private drawLandmarksOverlay(
+    ctx: CanvasRenderingContext2D,
+    w: number,
+    h: number,
+    landmarks: NormalizedLandmark[]
+  ): void {
 
     // Subtle skeleton for context (relaxed fingers dimmed)
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
@@ -678,14 +773,14 @@ export class HandGestureControls {
     canvas.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height);
   }
 
-  private emitTelemetry(): void {
+  private buildTelemetry(): HandTrackingTelemetry {
     const learned =
       this.rangeLeft > 0.14 &&
       this.rangeRight > 0.14 &&
       this.rangeUp > 0.12 &&
       this.rangeDown > 0.12;
 
-    this.onTelemetry?.({
+    return {
       hasHand: this.hasHand,
       indexClear: this.indexClear,
       cameraActive: this.isCameraActive(),
@@ -707,7 +802,11 @@ export class HandGestureControls {
       gesture: this.currentGesture,
       lowLightHint: this.lowLightHint,
       error: this.lastError,
-    });
+    };
+  }
+
+  private emitTelemetry(): void {
+    this.onTelemetry?.(this.buildTelemetry());
   }
 
   dispose(): void {

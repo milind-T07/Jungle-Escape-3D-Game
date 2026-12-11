@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { AudioManager } from '../audio/AudioManager';
 import { FollowCamera } from '../camera/FollowCamera';
 import { GestureCalibration } from '../controls/GestureCalibration';
-import { HandGestureControls, HandTrackingTelemetry } from '../controls/HandGestureControls';
+import { GestureFusionManager, MultiModalTelemetry } from '../controls/GestureFusionManager';
+import { GameSemanticCommand } from '../controls/GestureSettingsManager';
+import { GestureTestSuite } from '../controls/GestureTestSuite';
 import { KeyboardControls } from '../controls/KeyboardControls';
 import { MouseControls } from '../controls/MouseControls';
 import { CoinManager } from '../environment/CoinManager';
@@ -45,8 +47,9 @@ export class Game {
 
   private readonly keyboard: KeyboardControls;
   private readonly mouse: MouseControls;
-  private readonly handControls = new HandGestureControls();
+  private readonly gestureFusion = new GestureFusionManager();
   private readonly calibration: GestureCalibration;
+  private readonly gestureTestSuite: GestureTestSuite;
 
   private readonly mainMenuUI: MainMenuUI;
   private readonly uiManager: UIManager;
@@ -84,6 +87,7 @@ export class Game {
       loading: document.getElementById('screen-loading')!,
       menu: document.getElementById('screen-menu')!,
       calibration: document.getElementById('screen-calibration')!,
+      'gesture-test': document.getElementById('screen-gesture-test')!,
       rewards: document.getElementById('screen-rewards')!,
       settings: document.getElementById('screen-settings')!,
       pause: document.getElementById('screen-pause')!,
@@ -141,6 +145,10 @@ export class Game {
         this.audio.playButtonClick();
         void this.toggleCornerCamera();
       },
+      onCalibrateCorner: () => {
+        this.audio.playButtonClick();
+        this.recalibrateInGame();
+      },
       onStartFromReady: () => {
         if (this.phase === 'ready') {
           this.audio.playButtonClick();
@@ -149,18 +157,33 @@ export class Game {
       },
     });
 
-    this.handControls.setCallbacks(
-      (action) => this.handlePlayerAction(action),
-      (telemetry) => this.handleHandTelemetry(telemetry)
+    this.gestureTestSuite = new GestureTestSuite(this.gestureFusion, () => {
+      this.audio.playButtonClick();
+      this.setPhase('menu');
+    });
+
+    this.gestureFusion.setCallbacks(
+      (cmd, conf, src) => this.handleFusionCommand(cmd, conf, src),
+      (telemetry) => this.handleMultiModalTelemetry(telemetry)
     );
-    this.handControls.setConfig(settings.gestureThreshold, settings.gestureCooldownMs);
+    this.gestureFusion.setFingerConfig(settings.gestureThreshold, settings.gestureCooldownMs);
+    this.gestureFusion.setHeadSensitivity(
+      settings.headSensitivityPreset,
+      settings.headThresholdDeg,
+      settings.headCooldownMs
+    );
 
     this.calibration = new GestureCalibration(
-      this.handControls,
-      settings.gestureThreshold,
-      settings.gestureCooldownMs,
+      this.gestureFusion,
       (threshold, cooldownMs) => {
         this.updateSettings({ gestureThreshold: threshold, gestureCooldownMs: cooldownMs });
+      },
+      (preset, thresholdDeg, cooldownMs) => {
+        this.updateSettings({
+          headSensitivityPreset: preset,
+          headThresholdDeg: thresholdDeg,
+          headCooldownMs: cooldownMs,
+        });
       },
       () => this.storage.markGestureCalibrated(),
       () => {
@@ -180,10 +203,9 @@ export class Game {
 
     this.mainMenuUI = new MainMenuUI({
       onPlay: () => {
-        // Ensure equipped character is active before run
         this.player.setCharacter(this.storage.getSettings().selectedCharacter);
-        if (this.activeControlMode === 'gesture') {
-          void this.openCalibration();
+        if (this.gestureFusion.isVisionMode(this.activeControlMode)) {
+          void this.openCalibration(this.activeControlMode);
         } else {
           this.prepareRun(true);
         }
@@ -205,6 +227,11 @@ export class Game {
         }
         this.player.setCharacter(this.storage.getSettings().selectedCharacter);
         this.mainMenuUI.sync(this.storage.getData(), id);
+      },
+      onOpenGestureTest: () => {
+        this.showScreen('gesture-test');
+        this.phase = 'gesture-test';
+        void this.gestureTestSuite.enter(this.activeControlMode);
       },
       onOpenRewards: () => {
         this.uiManager.renderRewards();
@@ -292,7 +319,7 @@ export class Game {
 
     window.setTimeout(() => {
       progressFill.style.width = '55%';
-      statusText.textContent = 'Sculpting adventurer & temple jungle...';
+      statusText.textContent = 'Initializing 3D jungle & AI gesture engine...';
     }, 130);
 
     window.setTimeout(() => {
@@ -331,6 +358,7 @@ export class Game {
 
   private setControlMode(mode: ControlMode): void {
     this.activeControlMode = mode;
+    this.gestureFusion.setMode(mode);
     this.storage.updateSettings({ preferredControl: mode });
     this.mainMenuUI.sync(this.storage.getData());
   }
@@ -341,18 +369,23 @@ export class Game {
     this.audio.setVolumes(s.musicVolume, s.sfxVolume, s.muted);
     this.world.setGraphicsQuality(s.graphicsQuality);
     this.playerCtrl.setDoubleJumpEnabled(s.doubleJumpEnabled);
-    this.handControls.setConfig(s.gestureThreshold, s.gestureCooldownMs);
+    this.gestureFusion.setFingerConfig(s.gestureThreshold, s.gestureCooldownMs);
+    this.gestureFusion.setHeadSensitivity(s.headSensitivityPreset, s.headThresholdDeg, s.headCooldownMs);
     this.mainMenuUI.sync(this.storage.getData());
   }
 
-  private async openCalibration(): Promise<void> {
+  private async openCalibration(mode: ControlMode): Promise<void> {
     this.setPhase('calibration');
     const data = this.storage.getData();
-    await this.calibration.enter(
-      data.settings.gestureThreshold,
-      data.settings.gestureCooldownMs,
-      data.gestureCalibratedOnce
-    );
+    await this.calibration.enter({
+      mode,
+      fingerThreshold: data.settings.gestureThreshold,
+      fingerCooldownMs: data.settings.gestureCooldownMs,
+      headPreset: data.settings.headSensitivityPreset,
+      headThresholdDeg: data.settings.headThresholdDeg,
+      headCooldownMs: data.settings.headCooldownMs,
+      previouslyCalibrated: data.gestureCalibratedOnce,
+    });
   }
 
   private prepareRun(immediate: boolean): void {
@@ -360,20 +393,22 @@ export class Game {
     this.player.setCharacter(this.storage.getSettings().selectedCharacter);
     this.resetWorldObjects(false);
 
-    if (this.activeControlMode === 'gesture') {
-      this.handControls.attachRenderTarget(this.hud.cornerVideo, this.hud.cornerCanvas);
-      if (!this.handControls.isCameraActive()) {
-        void this.handControls.startCamera(this.hud.cornerVideo, this.hud.cornerCanvas);
+    if (this.gestureFusion.isVisionMode(this.activeControlMode)) {
+      this.gestureFusion.attachRenderTarget(this.hud.cornerVideo, this.hud.cornerCanvas);
+      if (!this.gestureFusion.camera.isActive()) {
+        void this.gestureFusion.startCamera(this.activeControlMode, this.hud.cornerVideo, this.hud.cornerCanvas);
+      } else {
+        this.gestureFusion.setMode(this.activeControlMode);
       }
     } else {
-      this.handControls.stopCamera();
+      this.gestureFusion.stopCamera();
     }
 
-    if (immediate && this.activeControlMode !== 'gesture') {
+    if (immediate && !this.gestureFusion.isVisionMode(this.activeControlMode)) {
       this.beginSprint();
     } else {
       this.setPhase('ready');
-      this.readyAutoStartTimer = this.activeControlMode === 'gesture' ? 0.9 : 0;
+      this.readyAutoStartTimer = this.gestureFusion.isVisionMode(this.activeControlMode) ? 0.95 : 0;
       this.hud.updateStats(
         0.016,
         this.scoreManager.getSnapshot(this.environment.getActiveBiome()),
@@ -383,9 +418,13 @@ export class Game {
     }
   }
 
+  private recalibrateInGame(): void {
+    const ok = this.gestureFusion.recalibrateNeutral();
+    this.hud.showToast(ok ? 'NEUTRAL POSE CALIBRATED ✓' : 'NEUTRAL RESET', 2.0);
+  }
+
   private beginSprint(): void {
     this.audio.startMusic();
-    // Dramatic opening monster chase for the first 7 seconds!
     this.triggerSpecialEvent('monster-chase', 7.5);
     this.setPhase('playing');
   }
@@ -402,7 +441,7 @@ export class Game {
 
   private returnToMenu(): void {
     this.audio.stopMusic();
-    this.handControls.stopCamera();
+    this.gestureFusion.stopCamera();
     this.player.setCharacter(this.storage.getSettings().selectedCharacter);
     this.resetWorldObjects(true);
     this.mainMenuUI.sync(this.storage.getData());
@@ -410,10 +449,55 @@ export class Game {
   }
 
   private async toggleCornerCamera(): Promise<void> {
-    if (this.handControls.isCameraActive()) {
-      this.handControls.stopCamera();
+    if (this.gestureFusion.camera.isActive()) {
+      this.gestureFusion.stopCamera();
     } else {
-      await this.handControls.startCamera(this.hud.cornerVideo, this.hud.cornerCanvas);
+      await this.gestureFusion.startCamera(this.activeControlMode, this.hud.cornerVideo, this.hud.cornerCanvas);
+    }
+  }
+
+  private handleFusionCommand(cmd: GameSemanticCommand, conf: number, src: string): void {
+    if (this.phase === 'gesture-test') {
+      this.gestureTestSuite.handleLiveCommand(cmd, conf, src);
+      return;
+    }
+
+    if (cmd === 'toggle-gesture') {
+      this.hud.showToast('🖐️🖐️ GESTURE INPUT TOGGLED', 2.0);
+      return;
+    }
+
+    if (cmd === 'pause') {
+      if (this.phase === 'playing') this.pauseGame();
+      return;
+    }
+
+    if (cmd === 'confirm') {
+      if (this.phase === 'paused') this.resumeGame();
+      else if (this.phase === 'ready') this.beginSprint();
+      return;
+    }
+
+    if (this.phase !== 'playing' || this.dyingTimer > 0) return;
+
+    if (cmd === 'left' || cmd === 'right' || cmd === 'jump' || cmd === 'slide') {
+      this.playerCtrl.performAction(cmd);
+    } else if (cmd === 'powerup' || cmd === 'special') {
+      this.powerUps.activate('magnet');
+      this.audio.playPowerUp();
+      this.hud.showToast(`👍 ${src.toUpperCase()} -> MAGNET!`, 2.0);
+    } else if (cmd === 'shield') {
+      this.powerUps.activate('shield');
+      this.audio.playPowerUp();
+      this.hud.showToast(`✌️ ${src.toUpperCase()} -> SHIELD!`, 2.0);
+    } else if (cmd === 'boost') {
+      this.powerUps.activate('boost');
+      this.audio.playPowerUp();
+      this.hud.showToast(`⚡ ${src.toUpperCase()} -> SPEED BOOST!`, 2.0);
+    } else if (cmd === 'bonus') {
+      this.scoreManager.addPickup(5, 100, 'gem', false, this.powerUps.isActive('multiplier'));
+      this.audio.playCoin(true);
+      this.hud.showToast('😊 SMILE BONUS +100!', 2.0);
     }
   }
 
@@ -429,7 +513,7 @@ export class Game {
 
   private handleEnterKey(): void {
     if (this.phase === 'menu') {
-      if (this.activeControlMode === 'gesture') void this.openCalibration();
+      if (this.gestureFusion.isVisionMode(this.activeControlMode)) void this.openCalibration(this.activeControlMode);
       else this.prepareRun(true);
     } else if (this.phase === 'ready') {
       this.beginSprint();
@@ -438,18 +522,21 @@ export class Game {
     }
   }
 
-  private handleHandTelemetry(telemetry: HandTrackingTelemetry): void {
-    if (this.phase === 'calibration') {
-      this.calibration.updateTelemetry(telemetry);
+  private handleMultiModalTelemetry(telemetry: MultiModalTelemetry): void {
+    if (this.phase === 'calibration') this.calibration.updateTelemetry(telemetry);
+    if (this.phase === 'gesture-test') this.gestureTestSuite.updateTelemetry(telemetry);
+    if (this.gestureFusion.isVisionMode(this.activeControlMode)) {
+      this.hud.updateMultiModalTelemetry(telemetry);
     }
-    this.hud.updateWebcamTelemetry(telemetry);
   }
 
   private setPhase(phase: GamePhase): void {
     this.phase = phase;
     this.keyboard.setEnabled(phase === 'playing' && this.activeControlMode === 'keyboard');
     this.mouse.setEnabled(phase === 'playing' && this.activeControlMode === 'mouse');
-    this.handControls.setGameplayDispatchEnabled(phase === 'playing' && this.activeControlMode === 'gesture');
+
+    const playingVision = phase === 'playing' && this.gestureFusion.isVisionMode(this.activeControlMode);
+    this.gestureFusion.setDispatchEnabled(playingVision);
 
     this.hud.updateVisibility(phase, this.activeControlMode);
 
@@ -524,9 +611,7 @@ export class Game {
     this.dyingTimer = 0.72;
     this.pendingFailureReason = reason;
 
-    if (!isGapFall) {
-      this.playerCtrl.triggerStumble();
-    }
+    if (!isGapFall) this.playerCtrl.triggerStumble();
     this.monster.startChase(3.0);
     this.audio.playMonsterChase();
     this.world.particles.emitBurst('impact', this.playerCtrl.getPosition().add(new THREE.Vector3(0, 1, 0)), 14);
@@ -542,7 +627,6 @@ export class Game {
     this.audio.playGameOver();
 
     const snap = this.scoreManager.getSnapshot(this.environment.getActiveBiome(), this.pendingFailureReason);
-
     const isNewRecord = this.storage.recordRun({
       score: snap.score,
       distance: snap.distance,
@@ -555,9 +639,7 @@ export class Game {
     });
 
     const data = this.storage.getData();
-    const finalStats = { ...snap, isNewRecord };
-
-    this.gameOverUI.render(finalStats, data.bestScore);
+    this.gameOverUI.render({ ...snap, isNewRecord }, data.bestScore);
     this.mainMenuUI.sync(data);
     this.setPhase('gameover');
   }
@@ -590,9 +672,7 @@ export class Game {
           true
         );
         this.world.update(dt, this.playerCtrl.getZ(), 0, false, this.followCamera.camera);
-        if (this.dyingTimer <= 0) {
-          this.finalizeGameOver();
-        }
+        if (this.dyingTimer <= 0) this.finalizeGameOver();
       } else {
         const diffState = this.scoreManager.update(dt, boostActive, doubleScore);
         const speed = diffState.currentSpeed;
@@ -618,13 +698,10 @@ export class Game {
           }
         }
 
-        // Special Event Scheduler
         if (this.activeEvent !== 'none') {
           this.eventTimer -= dt;
           if (this.eventTimer <= 0) {
-            if (this.activeEvent === 'temple-storm') {
-              this.world.particles.setRainEnabled(false);
-            }
+            if (this.activeEvent === 'temple-storm') this.world.particles.setRainEnabled(false);
             this.activeEvent = 'none';
             this.nextEventCountdown = 16 + Math.random() * 10;
           }
@@ -638,8 +715,7 @@ export class Game {
               'bonus-coins',
               'temple-storm',
             ];
-            const pick = events[Math.floor(Math.random() * events.length)];
-            this.triggerSpecialEvent(pick, 9.5);
+            this.triggerSpecialEvent(events[Math.floor(Math.random() * events.length)], 9.5);
           }
         }
 
@@ -745,7 +821,8 @@ export class Game {
         this.hud.updateStats(dt, snap, this.powerUps.getActiveList(), boostActive);
       }
     } else if (this.phase !== 'paused') {
-      const isMenuPreview = this.phase === 'menu' || this.phase === 'loading' || this.phase === 'settings' || this.phase === 'rewards';
+      const isMenuPreview =
+        this.phase === 'menu' || this.phase === 'loading' || this.phase === 'settings' || this.phase === 'rewards';
       this.playerCtrl.update(dt, 0, false, false, false, false, isMenuPreview);
       this.environment.update(dt, this.playerCtrl.getZ());
       this.coins.update(dt, 0, 0, this.playerCtrl.getZ(), false);
@@ -768,7 +845,7 @@ export class Game {
     window.removeEventListener('resize', this.handleResize);
     this.keyboard.dispose();
     this.mouse.dispose();
-    this.handControls.dispose();
+    this.gestureFusion.dispose();
     this.obstacles.dispose();
     this.coins.dispose();
     this.powerUps.dispose();
