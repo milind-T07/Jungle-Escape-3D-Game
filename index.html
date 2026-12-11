@@ -1,0 +1,637 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>JUNGLE ESCAPE 3D | Endless Temple Runner</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%23122921' stroke='%23f4c44e' stroke-width='4'/%3E%3Ctext x='32' y='43' text-anchor='middle' font-size='32'%3E%F0%9F%8C%BF%3C/text%3E%3C/svg%3E"
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;900&family=Outfit:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="app">
+      <!-- 3D WebGL Canvas Mount -->
+      <div id="game-canvas-container" aria-label="Jungle Escape 3D Game Viewport"></div>
+
+      <!-- Screen Impact / Powerup Flash -->
+      <div id="impact-flash" aria-hidden="true"></div>
+
+      <!-- In-Game HUD -->
+      <div id="game-hud" class="hud-layer hidden" aria-live="polite">
+        <div class="hud-top">
+          <div class="hud-stats-cluster">
+            <div class="hud-stat-card hud-score-card">
+              <span class="hud-label">SCORE</span>
+              <span id="hud-score" class="hud-value">0</span>
+            </div>
+            <div class="hud-stat-card">
+              <span class="hud-label">DISTANCE</span>
+              <span id="hud-distance" class="hud-value">0 m</span>
+            </div>
+            <div class="hud-stat-card hud-coin-card">
+              <span class="hud-label">COINS</span>
+              <span id="hud-coins" class="hud-value">
+                <span class="coin-dot" aria-hidden="true"></span>
+                <span id="hud-coins-num">0</span>
+              </span>
+            </div>
+            <div class="hud-stat-card">
+              <span class="hud-label">SPEED</span>
+              <span id="hud-speed" class="hud-value">14.5 m/s</span>
+            </div>
+            <div class="hud-stat-card hud-difficulty-card">
+              <span class="hud-label">DIFFICULTY</span>
+              <span id="hud-difficulty" class="hud-value hud-diff-badge">T1 • Beginner</span>
+            </div>
+          </div>
+
+          <div class="hud-right-cluster">
+            <div id="hud-biome-badge" class="control-badge biome-pill">ANCIENT JUNGLE</div>
+            <div id="hud-control-badge" class="control-badge">
+              <span id="hud-control-icon" aria-hidden="true">⌨</span>
+              <span id="hud-control-text">KEYBOARD</span>
+            </div>
+            <div id="hud-webcam-status" class="webcam-pill hidden">
+              <span class="status-dot"></span>
+              <span id="hud-webcam-status-text">CAM READY</span>
+            </div>
+            <button id="hud-mute-btn" class="icon-btn" type="button" aria-label="Toggle sound">🔊</button>
+            <button id="hud-pause-btn" class="icon-btn" type="button" aria-label="Pause game">⏸</button>
+          </div>
+        </div>
+
+        <!-- Secondary HUD Strip: Active Power-Ups & Daily Challenge -->
+        <div class="hud-sub-strip">
+          <div id="hud-powerups-list" class="powerups-hud-row"></div>
+          <div id="hud-daily-banner" class="daily-hud-pill hidden"></div>
+        </div>
+
+        <!-- Ready Banner -->
+        <div id="hud-ready-banner" class="ready-banner hidden">
+          <p class="ready-title">READY TO SPRINT</p>
+          <p id="hud-ready-hint" class="ready-subtitle">Press Enter or Click to Sprint</p>
+        </div>
+
+        <!-- On-Screen Mouse Controls -->
+        <div id="mouse-controls-bar" class="mouse-controls-bar hidden" role="group" aria-label="Mouse and touch controls">
+          <button id="btn-ctrl-left" class="action-pad-btn" type="button" data-action="left">
+            <span class="pad-arrow">◀</span>
+            <span class="pad-label">LEFT</span>
+          </button>
+          <div class="mouse-controls-center">
+            <button id="btn-ctrl-jump" class="action-pad-btn action-pad-jump" type="button" data-action="jump">
+              <span class="pad-arrow">▲</span>
+              <span class="pad-label">JUMP</span>
+            </button>
+            <button id="btn-ctrl-slide" class="action-pad-btn action-pad-slide" type="button" data-action="slide">
+              <span class="pad-arrow">▼</span>
+              <span class="pad-label">SLIDE</span>
+            </button>
+          </div>
+          <button id="btn-ctrl-right" class="action-pad-btn" type="button" data-action="right">
+            <span class="pad-arrow">▶</span>
+            <span class="pad-label">RIGHT</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Persistent Corner Webcam Preview -->
+      <aside id="webcam-corner-widget" class="webcam-corner hidden" aria-label="Hand gesture tracking preview">
+        <div class="webcam-corner-header">
+          <span id="corner-cam-dot" class="status-dot"></span>
+          <span id="corner-cam-label">TRACKING</span>
+          <button id="corner-cam-toggle" class="mini-cam-btn" type="button">STOP CAM</button>
+        </div>
+        <div class="webcam-canvas-wrap">
+          <video id="webcam-video" autoplay playsinline muted></video>
+          <canvas id="webcam-overlay" width="240" height="180"></canvas>
+          <div id="corner-gesture-pill" class="gesture-pill">NEUTRAL</div>
+        </div>
+      </aside>
+
+      <!-- Menu & Modal Overlay Layer -->
+      <main id="ui-overlay" class="ui-overlay">
+        <!-- Loading Screen -->
+        <section id="screen-loading" class="screen-panel active" aria-label="Loading screen">
+          <div class="temple-card loading-card">
+            <p class="eyebrow">ANCIENT TEMPLE EXPEDITION</p>
+            <h1 class="game-logo">JUNGLE ESCAPE <span>3D</span></h1>
+            <div class="loading-bar-track">
+              <div id="loading-progress-fill" class="loading-bar-fill"></div>
+            </div>
+            <p id="loading-status-text" class="muted-text">Awakening the temple ruins...</p>
+          </div>
+        </section>
+
+        <!-- Main Menu -->
+        <section id="screen-menu" class="screen-panel hidden" aria-label="Main Menu">
+          <div class="temple-card main-menu-card">
+            <div class="menu-top-bar">
+              <div class="high-score-pill">
+                <span class="pill-label">BEST SCORE</span>
+                <strong id="menu-best-score">0</strong>
+              </div>
+              <div class="high-score-pill">
+                <span class="pill-label">TREASURY</span>
+                <strong id="menu-total-coins">0</strong>
+              </div>
+              <div class="high-score-pill">
+                <span class="pill-label">REVIVES</span>
+                <strong id="menu-revives-count">1</strong>
+              </div>
+              <button id="menu-sound-btn" class="icon-btn" type="button" aria-label="Toggle sound">🔊</button>
+            </div>
+
+            <div class="logo-block">
+              <p class="eyebrow">PREMIUM ENDLESS TEMPLE RUNNER</p>
+              <h1 class="game-logo">JUNGLE ESCAPE <span>3D</span></h1>
+              <p id="menu-daily-summary" class="daily-menu-badge">Daily Challenge Ready</p>
+            </div>
+
+            <!-- Game Mode Selector -->
+            <div class="mode-selector-strip" role="group" aria-label="Game Mode">
+              <button class="game-mode-pill" type="button" data-gamemode="classic">CLASSIC</button>
+              <button class="game-mode-pill" type="button" data-gamemode="extreme">EXTREME</button>
+              <button class="game-mode-pill" type="button" data-gamemode="coin-rush">COIN RUSH</button>
+              <button class="game-mode-pill" type="button" data-gamemode="survival">SURVIVAL</button>
+              <button class="game-mode-pill" type="button" data-gamemode="daily-challenge">DAILY</button>
+            </div>
+
+            <div class="menu-actions-primary">
+              <button id="btn-play" class="btn btn-primary btn-lg glow-cta" type="button">
+                PLAY GAME (<span id="menu-control-label">KEYBOARD</span>)
+              </button>
+            </div>
+
+            <!-- Direct Control Mode Launchers -->
+            <div class="quick-control-row">
+              <button id="btn-quick-gesture" class="btn btn-emerald btn-sm" type="button">☝️ FINGER GESTURE MODE</button>
+              <button id="btn-quick-keyboard" class="btn btn-secondary btn-sm" type="button">⌨️ KEYBOARD MODE</button>
+              <button id="btn-quick-mouse" class="btn btn-secondary btn-sm" type="button">🖱️ MOUSE MODE</button>
+            </div>
+
+            <div class="menu-nav-grid">
+              <button id="btn-characters" class="btn btn-ghost" type="button">🧙 CHARACTERS</button>
+              <button id="btn-environments" class="btn btn-ghost" type="button">🌿 ENVIRONMENTS</button>
+              <button id="btn-shop" class="btn btn-ghost" type="button">🛒 TEMPLE SHOP</button>
+              <button id="btn-leaderboard" class="btn btn-ghost" type="button">🏆 LEADERBOARD</button>
+              <button id="btn-statistics" class="btn btn-ghost" type="button">📊 STATISTICS</button>
+              <button id="btn-settings" class="btn btn-ghost" type="button">⚙️ SETTINGS</button>
+            </div>
+
+            <div class="menu-footer-links">
+              <button id="btn-select-control" class="btn btn-ghost btn-sm" type="button">CONTROL CARDS</button>
+              <button id="btn-how-to-play" class="btn btn-ghost btn-sm" type="button">HOW TO PLAY</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Control Selection Screen -->
+        <section id="screen-controls" class="screen-panel hidden" aria-label="Select Control Mode">
+          <div class="temple-card wide-card">
+            <div class="panel-header">
+              <h2>CHOOSE YOUR CONTROL MODE</h2>
+              <p class="muted-text">Play with Keyboard, Mouse &amp; On-Screen Buttons, or Real-Time Webcam Hand Gestures.</p>
+            </div>
+
+            <div class="control-cards-grid">
+              <button class="control-mode-card" type="button" data-mode="keyboard">
+                <div class="mode-icon" aria-hidden="true">⌨️</div>
+                <h3>KEYBOARD</h3>
+                <p>Crisp lane switching with Arrow keys or WASD + Space.</p>
+                <ul class="mode-specs">
+                  <li>A / ◀ &amp; D / ▶ — Switch Lanes</li>
+                  <li>W / ▲ / Space — Jump &amp; Double Jump</li>
+                  <li>S / ▼ — Slide</li>
+                </ul>
+                <span class="mode-badge">CLASSIC</span>
+              </button>
+
+              <button class="control-mode-card" type="button" data-mode="mouse">
+                <div class="mode-icon" aria-hidden="true">🖱️</div>
+                <h3>MOUSE</h3>
+                <p>Click-and-drag directional swipes plus tactile on-screen action buttons.</p>
+                <ul class="mode-specs">
+                  <li>Drag Left / Right — Switch Lanes</li>
+                  <li>Drag Up / Down — Jump / Slide</li>
+                  <li>On-Screen Action Pad Included</li>
+                </ul>
+                <span class="mode-badge">POINTER &amp; TOUCH</span>
+              </button>
+
+              <button class="control-mode-card" type="button" data-mode="gesture">
+                <div class="mode-icon" aria-hidden="true">☝️</div>
+                <h3>INDEX FINGER</h3>
+                <p>Control the adventurer using individual index finger movement while keeping your wrist relaxed.</p>
+                <ul class="mode-specs">
+                  <li>Point / Move Finger Left &amp; Right — Lanes</li>
+                  <li>Move Index Finger Up / Down — Jump / Slide</li>
+                  <li>Palm-Compensated &amp; Fingertip Trail</li>
+                </ul>
+                <span class="mode-badge mode-badge-ai">21-LANDMARK AI</span>
+              </button>
+            </div>
+
+            <div class="panel-footer">
+              <button id="btn-controls-back" class="btn btn-ghost" type="button">BACK TO MENU</button>
+              <button id="btn-controls-continue" class="btn btn-primary" type="button">CONTINUE</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Hand Gesture Setup & Calibration Screen -->
+        <section id="screen-calibration" class="screen-panel hidden" aria-label="Finger Gesture Calibration">
+          <div class="temple-card calibration-card">
+            <div class="panel-header">
+              <h2>INDEX FINGER GESTURE SETUP &amp; CALIBRATION</h2>
+              <p class="muted-text">
+                Hold your hand comfortably still (wrist relaxed, no full-hand swipes needed). Move only your index finger to steer, jump, and slide.
+              </p>
+            </div>
+
+            <div class="calibration-layout">
+              <div class="calibration-camera-col">
+                <div class="cal-video-box">
+                  <video id="cal-video" autoplay playsinline muted></video>
+                  <canvas id="cal-canvas" width="520" height="390"></canvas>
+                  <div id="cal-tracking-badge" class="cal-tracking-badge">
+                    <span class="status-dot"></span>
+                    <span id="cal-tracking-text">Initializing...</span>
+                  </div>
+                  <div id="cal-perm-status" class="cal-perm-badge">PERMISSION: PROMPT</div>
+                  <div id="cal-detected-gesture" class="cal-gesture-overlay">NO FINGER</div>
+                </div>
+
+                <div id="cal-lowlight-hint" class="cal-hint-box hidden">
+                  Tip: Keep your index finger clearly visible with steady front lighting.
+                </div>
+
+                <div id="cal-error-box" class="cal-error-box hidden" role="alert">
+                  <p id="cal-error-msg">Camera access was denied or unavailable.</p>
+                  <div class="cal-error-actions">
+                    <button id="btn-cal-retry-cam" class="btn btn-secondary btn-sm" type="button">RETRY CAMERA</button>
+                    <button id="btn-cal-fallback-kb" class="btn btn-ghost btn-sm" type="button">USE KEYBOARD</button>
+                    <button id="btn-cal-fallback-mouse" class="btn btn-ghost btn-sm" type="button">USE MOUSE</button>
+                  </div>
+                </div>
+
+                <div class="cal-controls-row">
+                  <button id="btn-cal-start-cam" class="btn btn-emerald btn-sm" type="button">START CAMERA</button>
+                  <button id="btn-cal-stop-cam" class="btn btn-secondary btn-sm" type="button">STOP CAMERA</button>
+                  <button id="btn-cal-recalibrate" class="btn btn-secondary btn-sm" type="button">CALIBRATE FINGER</button>
+                  <button id="btn-cal-confirm" class="btn btn-ghost btn-sm" type="button">CONFIRM</button>
+                </div>
+              </div>
+
+              <div class="calibration-info-col">
+                <div class="cal-telemetry-box">
+                  <div class="telemetry-row">
+                    <span>Tracking Confidence</span>
+                    <strong id="cal-confidence-readout">0%</strong>
+                  </div>
+                  <div class="telemetry-row">
+                    <span>Finger Offset (Palm-Rel)</span>
+                    <strong id="cal-pos-readout">0.00, 0.00</strong>
+                  </div>
+                  <div class="telemetry-row">
+                    <span>Neutral Finger Pose</span>
+                    <strong id="cal-neutral-readout">0.00, -0.82</strong>
+                  </div>
+                  <div class="telemetry-row">
+                    <span>Learned Finger Range</span>
+                    <strong id="cal-range-readout">L:0.00 R:0.00 U:0.00 D:0.00</strong>
+                  </div>
+                  <div class="telemetry-row">
+                    <span>Sensitivity Threshold</span>
+                    <div class="slider-group">
+                      <input id="cal-threshold-slider" type="range" min="14" max="55" value="28" />
+                      <output id="cal-threshold-val">0.28</output>
+                    </div>
+                  </div>
+                  <div class="telemetry-row">
+                    <span>Gesture Cooldown</span>
+                    <div class="slider-group">
+                      <input id="cal-cooldown-slider" type="range" min="300" max="800" step="20" value="480" />
+                      <output id="cal-cooldown-val">480 ms</output>
+                    </div>
+                  </div>
+                </div>
+
+                <div id="cal-confirm-status" class="cal-confirm-banner">
+                  Hold hand still &amp; click Calibrate Finger
+                </div>
+
+                <div class="gesture-checklist">
+                  <h3>INDIVIDUAL FINGER TESTS</h3>
+                  <div class="gesture-test-item" id="test-left">
+                    <span class="test-icon">◀</span>
+                    <div>
+                      <strong>Index Finger Left</strong>
+                      <small>Point or move index finger left (keep wrist steady)</small>
+                    </div>
+                    <span class="test-status">TEST</span>
+                  </div>
+                  <div class="gesture-test-item" id="test-right">
+                    <span class="test-icon">▶</span>
+                    <div>
+                      <strong>Index Finger Right</strong>
+                      <small>Point or move index finger right (keep wrist steady)</small>
+                    </div>
+                    <span class="test-status">TEST</span>
+                  </div>
+                  <div class="gesture-test-item" id="test-jump">
+                    <span class="test-icon">▲</span>
+                    <div>
+                      <strong>Index Finger Up (Jump)</strong>
+                      <small>Lift or extend index finger upward</small>
+                    </div>
+                    <span class="test-status">TEST</span>
+                  </div>
+                  <div class="gesture-test-item" id="test-slide">
+                    <span class="test-icon">▼</span>
+                    <div>
+                      <strong>Index Finger Down (Slide)</strong>
+                      <small>Curl or dip index finger downward</small>
+                    </div>
+                    <span class="test-status">TEST</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="panel-footer">
+              <button id="btn-cal-back" class="btn btn-ghost" type="button">BACK TO MENU</button>
+              <button id="btn-cal-start" class="btn btn-primary btn-lg" type="button">START GAME</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Character Selection -->
+        <section id="screen-characters" class="screen-panel hidden" aria-label="Character Selection">
+          <div class="temple-card wide-card">
+            <div class="panel-header row-header">
+              <div>
+                <h2>SELECT ADVENTURER</h2>
+                <p class="muted-text">Unlock unique explorers and temple guardians with collected coins.</p>
+              </div>
+              <div class="high-score-pill">
+                <span class="pill-label">COINS</span>
+                <strong id="char-coins-balance">0</strong>
+              </div>
+            </div>
+            <div id="characters-grid" class="catalog-grid"></div>
+            <div class="panel-footer">
+              <button id="btn-characters-back" class="btn btn-primary" type="button">DONE</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Environment Selection -->
+        <section id="screen-environments" class="screen-panel hidden" aria-label="Environment Selection">
+          <div class="temple-card wide-card">
+            <div class="panel-header row-header">
+              <div>
+                <h2>SELECT EXPEDITION BIOME</h2>
+                <p class="muted-text">Run through all 8 cycling realms automatically or lock a favorite unlocked realm.</p>
+              </div>
+              <div class="high-score-pill">
+                <span class="pill-label">COINS</span>
+                <strong id="env-coins-balance">0</strong>
+              </div>
+            </div>
+            <div id="environments-grid" class="catalog-grid"></div>
+            <div class="panel-footer">
+              <button id="btn-environments-back" class="btn btn-primary" type="button">DONE</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Temple Shop -->
+        <section id="screen-shop" class="screen-panel hidden" aria-label="Temple Shop">
+          <div class="temple-card wide-card">
+            <div class="panel-header row-header">
+              <div>
+                <h2>ANCIENT TEMPLE SHOP</h2>
+                <p class="muted-text">Upgrade power-up durations and stock Revive Ankhs.</p>
+              </div>
+              <div class="high-score-pill">
+                <span class="pill-label">COINS</span>
+                <strong id="shop-coins-balance">0</strong>
+              </div>
+            </div>
+            <div id="shop-grid" class="catalog-grid"></div>
+            <div class="panel-footer">
+              <button id="btn-shop-back" class="btn btn-primary" type="button">BACK TO MENU</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Leaderboard -->
+        <section id="screen-leaderboard" class="screen-panel hidden" aria-label="Leaderboard">
+          <div class="temple-card wide-card">
+            <div class="panel-header">
+              <h2>HALL OF EXPLORERS</h2>
+              <p class="muted-text">Top 10 expeditions recorded locally.</p>
+            </div>
+            <div id="leaderboard-table-wrap" class="leaderboard-wrap"></div>
+            <div class="panel-footer">
+              <button id="btn-leaderboard-back" class="btn btn-primary" type="button">BACK TO MENU</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Statistics Dashboard -->
+        <section id="screen-statistics" class="screen-panel hidden" aria-label="Statistics Dashboard">
+          <div class="temple-card wide-card">
+            <div class="panel-header">
+              <h2>EXPEDITION STATISTICS</h2>
+              <p class="muted-text">Lifetime career records across all game modes.</p>
+            </div>
+            <div id="statistics-grid" class="stats-dashboard-grid"></div>
+            <div class="panel-footer">
+              <button id="btn-statistics-back" class="btn btn-primary" type="button">BACK TO MENU</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- How To Play -->
+        <section id="screen-howto" class="screen-panel hidden" aria-label="How To Play">
+          <div class="temple-card wide-card">
+            <div class="panel-header">
+              <h2>EXPEDITION SURVIVAL GUIDE</h2>
+              <p class="muted-text">Master double-jumps, slides, power-ups, and hand gesture controls.</p>
+            </div>
+            <div class="howto-grid">
+              <div class="howto-box">
+                <h3>🏃 OBSTACLES &amp; DODGES</h3>
+                <ul>
+                  <li><strong>Fire Traps, Trees, Boulders &amp; Gaps:</strong> Jump or Double-Jump!</li>
+                  <li><strong>Low Hanging Branches:</strong> Slide smoothly underneath!</li>
+                  <li><strong>Pillars, Walls &amp; Swinging Logs:</strong> Switch lanes cleanly!</li>
+                </ul>
+              </div>
+              <div class="howto-box">
+                <h3>⚡ POWER-UPS &amp; REWARDS</h3>
+                <ul>
+                  <li><strong>Magnet, Shield, Spirit Boost, 2x Coins, 2x Score &amp; Revive Ankh!</strong></li>
+                  <li>Collect Golden Coins (+1), Emerald Gems (+5), and Artifacts (+15).</li>
+                  <li>Speed &amp; difficulty scale dynamically from 0m to 10,000m+.</li>
+                </ul>
+              </div>
+              <div class="howto-box">
+                <h3>☝️ INDEX FINGER GESTURES</h3>
+                <ul>
+                  <li>Keep your wrist &amp; other fingers relaxed — move only your index finger.</li>
+                  <li>Point/flick Left or Right for lanes; lift Up to Jump; dip Down to Slide.</li>
+                  <li>Return briefly inside the neutral box before repeating a direction.</li>
+                </ul>
+              </div>
+            </div>
+            <div class="panel-footer">
+              <button id="btn-howto-close" class="btn btn-primary" type="button">GOT IT</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Settings Screen -->
+        <section id="screen-settings" class="screen-panel hidden" aria-label="Settings">
+          <div class="temple-card">
+            <div class="panel-header">
+              <h2>SETTINGS</h2>
+              <p class="muted-text">Configure audio, graphics quality, and gameplay options.</p>
+            </div>
+
+            <div class="settings-form">
+              <label class="setting-row">
+                <span>Music Volume</span>
+                <div class="slider-group">
+                  <input id="setting-music-vol" type="range" min="0" max="100" value="55" />
+                  <output id="setting-music-val">55%</output>
+                </div>
+              </label>
+
+              <label class="setting-row">
+                <span>SFX Volume</span>
+                <div class="slider-group">
+                  <input id="setting-sfx-vol" type="range" min="0" max="100" value="82" />
+                  <output id="setting-sfx-val">82%</output>
+                </div>
+              </label>
+
+              <label class="setting-row">
+                <span>Graphics Quality</span>
+                <select id="setting-graphics" class="temple-select">
+                  <option value="low">Low (Max FPS)</option>
+                  <option value="medium">Medium (Balanced)</option>
+                  <option value="high">High (Shadows &amp; Rich Particles)</option>
+                  <option value="ultra">Ultra (Post-Processing Bloom)</option>
+                </select>
+              </label>
+
+              <label class="setting-row checkbox-row">
+                <span>Enable Double Jump</span>
+                <input id="setting-double-jump" type="checkbox" checked />
+              </label>
+
+              <label class="setting-row checkbox-row">
+                <span>Mute All Audio</span>
+                <input id="setting-mute" type="checkbox" />
+              </label>
+            </div>
+
+            <div class="panel-footer">
+              <button id="btn-settings-reset" class="btn btn-ghost" type="button">RESET STATS</button>
+              <button id="btn-settings-close" class="btn btn-primary" type="button">SAVE &amp; BACK</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Pause Menu -->
+        <section id="screen-pause" class="screen-panel hidden" aria-label="Pause Menu">
+          <div class="temple-card compact-card">
+            <h2>EXPEDITION PAUSED</h2>
+            <p class="muted-text">Catch your breath, adventurer.</p>
+            <div class="vertical-btn-stack">
+              <button id="btn-resume" class="btn btn-primary btn-lg" type="button">RESUME</button>
+              <button id="btn-pause-restart" class="btn btn-secondary" type="button">RESTART RUN</button>
+              <button id="btn-pause-settings" class="btn btn-ghost" type="button">SETTINGS</button>
+              <button id="btn-pause-menu" class="btn btn-ghost" type="button">RETURN TO MENU</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Game Over Screen -->
+        <section id="screen-gameover" class="screen-panel hidden" aria-label="Game Over">
+          <div class="temple-card gameover-card">
+            <p id="gameover-reason" class="eyebrow danger-eyebrow">TEMPLE TRAP TRIGGERED</p>
+            <h2 class="gameover-title">RUN ENDED</h2>
+            <div id="new-record-badge" class="new-record-badge hidden">NEW HIGH SCORE!</div>
+
+            <div class="gameover-stats-grid">
+              <div class="go-stat">
+                <span>FINAL SCORE</span>
+                <strong id="go-score">0</strong>
+              </div>
+              <div class="go-stat">
+                <span>DISTANCE</span>
+                <strong id="go-distance">0 m</strong>
+              </div>
+              <div class="go-stat">
+                <span>COINS COLLECTED</span>
+                <strong id="go-coins">0</strong>
+              </div>
+              <div class="go-stat">
+                <span>SURVIVAL TIME</span>
+                <strong id="go-time">0.0s</strong>
+              </div>
+              <div class="go-stat">
+                <span>OBSTACLES AVOIDED</span>
+                <strong id="go-avoided">0</strong>
+              </div>
+              <div class="go-stat">
+                <span>BEST SCORE</span>
+                <strong id="go-best">0</strong>
+              </div>
+            </div>
+
+            <div class="vertical-btn-stack">
+              <button id="btn-revive-run" class="btn btn-emerald btn-lg hidden" type="button">
+                ✨ REVIVE &amp; CONTINUE (<span id="go-revive-count">1</span> LEFT)
+              </button>
+              <button id="btn-play-again" class="btn btn-primary btn-lg" type="button">RESTART RUN</button>
+              <button id="btn-go-menu" class="btn btn-secondary" type="button">MAIN MENU</button>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <div id="vite-warning" style="display:none;position:fixed;inset:0;z-index:9999;background:#0b1a15;color:#f6f3e8;font-family:system-ui,sans-serif;place-items:center;padding:24px;text-align:center;">
+      <div style="max-width:520px;border:1px solid #f4c44e;border-radius:16px;padding:24px;background:#122921;">
+        <h2 style="margin:0 0 10px;color:#ffe484;">Run via Vite Dev Server</h2>
+        <p style="margin:0 0 12px;line-height:1.5;color:#c9d8cf;">
+          This project uses TypeScript and Vite. Opening <code>index.html</code> directly with Live Server (port 5500) cannot compile <code>src/main.ts</code>.
+        </p>
+        <p style="margin:0;line-height:1.5;">
+          Run <code>npm run dev</code> in the project folder and open <strong>http://localhost:5173/</strong> (or open <code>dist/index.html</code> after <code>npm run build</code>).
+        </p>
+      </div>
+    </div>
+    <script>
+      window.setTimeout(function () {
+        if (!window.__JUNGLE_ESCAPE_BOOTED__) {
+          var w = document.getElementById('vite-warning');
+          if (w) w.style.display = 'grid';
+        }
+      }, 600);
+    </script>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
