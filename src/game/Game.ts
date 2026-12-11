@@ -9,6 +9,7 @@ import { CoinManager } from '../environment/CoinManager';
 import { JungleEnvironment } from '../environment/JungleEnvironment';
 import { ObstacleManager } from '../environment/ObstacleManager';
 import { PowerUpManager } from '../environment/PowerUpManager';
+import { MonsterChaser } from '../player/MonsterChaser';
 import { Player } from '../player/Player';
 import { PlayerController } from '../player/PlayerController';
 import { GameHUD } from '../ui/GameHUD';
@@ -20,7 +21,7 @@ import { GameSettings, StorageManager } from '../utils/Storage';
 import { CollisionSystem } from './CollisionSystem';
 import { DifficultyManager } from './DifficultyManager';
 import { GameLoop } from './GameLoop';
-import { ControlMode, GameMode, GamePhase, PlayerAction } from './GameState';
+import { CharacterId, ControlMode, GameMode, GamePhase, PlayerAction, SpecialEventType } from './GameState';
 import { LevelGenerator } from './LevelGenerator';
 import { ScoreManager } from './ScoreManager';
 import { World } from './World';
@@ -40,6 +41,7 @@ export class Game {
 
   private readonly player: Player;
   private readonly playerCtrl: PlayerController;
+  private readonly monster: MonsterChaser;
 
   private readonly keyboard: KeyboardControls;
   private readonly mouse: MouseControls;
@@ -65,7 +67,10 @@ export class Game {
   private dyingTimer = 0;
   private pendingFailureReason = '';
   private readyAutoStartTimer = 0;
-  private revivedThisRun = false;
+
+  private activeEvent: SpecialEventType = 'none';
+  private eventTimer = 0;
+  private nextEventCountdown = 16;
 
   constructor(container: HTMLElement) {
     this.container = container;
@@ -78,14 +83,8 @@ export class Game {
     this.screens = {
       loading: document.getElementById('screen-loading')!,
       menu: document.getElementById('screen-menu')!,
-      'control-select': document.getElementById('screen-controls')!,
       calibration: document.getElementById('screen-calibration')!,
-      characters: document.getElementById('screen-characters')!,
-      environments: document.getElementById('screen-environments')!,
-      shop: document.getElementById('screen-shop')!,
-      leaderboard: document.getElementById('screen-leaderboard')!,
-      statistics: document.getElementById('screen-statistics')!,
-      howto: document.getElementById('screen-howto')!,
+      rewards: document.getElementById('screen-rewards')!,
       settings: document.getElementById('screen-settings')!,
       pause: document.getElementById('screen-pause')!,
       gameover: document.getElementById('screen-gameover')!,
@@ -108,10 +107,20 @@ export class Game {
     this.player = new Player(this.world.scene, settings.selectedCharacter);
     this.playerCtrl = new PlayerController(this.player);
     this.playerCtrl.setDoubleJumpEnabled(settings.doubleJumpEnabled);
+    this.monster = new MonsterChaser(this.world.scene);
 
-    this.playerCtrl.onFootstep = () => this.audio.playFootstep();
+    this.playerCtrl.onFootstep = () => {
+      this.audio.playFootstep();
+      if (this.phase === 'playing') {
+        this.world.particles.emitBurst(
+          'dust',
+          new THREE.Vector3(this.playerCtrl.getX(), 0.05, this.playerCtrl.getZ() + 0.25),
+          2
+        );
+      }
+    };
     this.playerCtrl.onJump = (isDouble) => this.audio.playJump(isDouble);
-    this.playerCtrl.onLand = (pos) => this.world.particles.emitBurst('dust', pos, 6);
+    this.playerCtrl.onLand = (pos) => this.world.particles.emitBurst('dust', pos, 7);
     this.playerCtrl.onSlide = () => this.audio.playSlide();
 
     this.keyboard = new KeyboardControls({
@@ -127,10 +136,6 @@ export class Game {
       onPause: () => {
         this.audio.playButtonClick();
         if (this.phase === 'playing') this.pauseGame();
-      },
-      onToggleSound: () => {
-        this.toggleMute();
-        this.audio.playButtonClick();
       },
       onToggleCornerCamera: () => {
         this.audio.playButtonClick();
@@ -165,11 +170,6 @@ export class Game {
       },
       () => {
         this.audio.playButtonClick();
-        this.setControlMode('mouse');
-        this.prepareRun(true);
-      },
-      () => {
-        this.audio.playButtonClick();
         this.prepareRun(false);
       },
       () => {
@@ -180,74 +180,45 @@ export class Game {
 
     this.mainMenuUI = new MainMenuUI({
       onPlay: () => {
+        // Ensure equipped character is active before run
+        this.player.setCharacter(this.storage.getSettings().selectedCharacter);
         if (this.activeControlMode === 'gesture') {
           void this.openCalibration();
         } else {
           this.prepareRun(true);
         }
       },
-      onQuickLaunchControl: (mode) => {
-        this.setControlMode(mode);
-        if (mode === 'gesture') {
-          void this.openCalibration();
-        } else {
-          this.prepareRun(true);
-        }
-      },
-      onOpenControls: () => this.setPhase('control-select'),
       onSelectControlMode: (mode) => this.setControlMode(mode),
-      onSelectGameMode: (gm) => this.setGameMode(gm),
-      onContinueFromControls: () => {
-        if (this.activeControlMode === 'gesture') {
-          void this.openCalibration();
-        } else {
-          this.prepareRun(true);
+      onPreviewCharacter: (id: CharacterId) => {
+        this.player.setCharacter(id);
+        if (this.storage.getData().unlockedCharacters.includes(id)) {
+          this.storage.updateSettings({ selectedCharacter: id });
         }
+        this.mainMenuUI.sync(this.storage.getData(), id);
       },
-      onOpenCharacters: () => {
-        this.uiManager.renderCharacters();
-        this.showScreen('characters');
+      onUnlockCharacter: (id: CharacterId, cost: number) => {
+        const d = this.storage.getData();
+        if (d.unlockedCharacters.includes(id)) {
+          this.storage.updateSettings({ selectedCharacter: id });
+        } else {
+          this.storage.unlockCharacter(id, cost);
+        }
+        this.player.setCharacter(this.storage.getSettings().selectedCharacter);
+        this.mainMenuUI.sync(this.storage.getData(), id);
       },
-      onOpenEnvironments: () => {
-        this.uiManager.renderEnvironments();
-        this.showScreen('environments');
+      onOpenRewards: () => {
+        this.uiManager.renderRewards();
+        this.showScreen('rewards');
       },
-      onOpenShop: () => {
-        this.uiManager.renderShop();
-        this.showScreen('shop');
-      },
-      onOpenLeaderboard: () => {
-        this.uiManager.renderLeaderboard();
-        this.showScreen('leaderboard');
-      },
-      onOpenStatistics: () => {
-        this.uiManager.renderStatistics();
-        this.showScreen('statistics');
-      },
-      onOpenHowTo: () => this.showScreen('howto'),
       onOpenSettings: () => {
         this.settingsReturnTarget = 'menu';
         this.settingsUI.sync(this.storage.getSettings());
         this.showScreen('settings');
       },
-      onToggleSound: () => this.toggleMute(),
-      onBackToMenu: () => {
-        this.mainMenuUI.sync(this.storage.getData());
-        this.setPhase('menu');
-      },
       onButtonClickSound: () => this.audio.playButtonClick(),
     });
 
     this.uiManager = new UIManager(this.storage, {
-      onSelectCharacter: (id) => {
-        this.player.setCharacter(id);
-        this.mainMenuUI.sync(this.storage.getData());
-      },
-      onSelectEnvironment: (biome) => {
-        this.environment.setForcedBiome(biome);
-        this.resetWorldObjects();
-        this.mainMenuUI.sync(this.storage.getData());
-      },
       onUpgradesChanged: () => {
         this.powerUps.setUpgradeLevels(this.storage.getData().powerUpLevels);
         this.mainMenuUI.sync(this.storage.getData());
@@ -260,7 +231,6 @@ export class Game {
     });
 
     this.gameOverUI = new GameOverUI({
-      onRevive: () => this.reviveRun(),
       onPlayAgain: () => this.prepareRun(true),
       onMainMenu: () => this.returnToMenu(),
       onButtonClickSound: () => this.audio.playButtonClick(),
@@ -311,10 +281,9 @@ export class Game {
   }
 
   private boot(): void {
-    this.resetWorldObjects();
+    this.resetWorldObjects(true);
     this.mainMenuUI.sync(this.storage.getData());
     this.settingsUI.sync(this.storage.getSettings());
-    this.hud.updateMuted(this.storage.getSettings().muted);
 
     const progressFill = document.getElementById('loading-progress-fill')!;
     const statusText = document.getElementById('loading-status-text')!;
@@ -323,20 +292,20 @@ export class Game {
 
     window.setTimeout(() => {
       progressFill.style.width = '55%';
-      statusText.textContent = 'Building 8 ancient jungle realms & pooled traps...';
-    }, 140);
+      statusText.textContent = 'Sculpting adventurer & temple jungle...';
+    }, 130);
 
     window.setTimeout(() => {
       progressFill.style.width = '100%';
-      statusText.textContent = 'Expedition Ready!';
-    }, 380);
+      statusText.textContent = 'Ready!';
+    }, 360);
 
     window.setTimeout(() => {
       this.setPhase('menu');
-    }, 640);
+    }, 620);
   }
 
-  private resetWorldObjects(): void {
+  private resetWorldObjects(menuPreview = false): void {
     this.environment.reset();
     this.obstacles.reset();
     this.coins.reset();
@@ -345,12 +314,15 @@ export class Game {
     this.levelGen.reset();
     this.scoreManager.reset(this.activeGameMode);
     this.playerCtrl.reset();
-    this.followCamera.reset();
+    this.monster.stop();
+    this.followCamera.reset(menuPreview);
     this.hud.resetDisplay();
     this.dyingTimer = 0;
     this.pendingFailureReason = '';
     this.readyAutoStartTimer = 0;
-    this.revivedThisRun = false;
+    this.activeEvent = 'none';
+    this.eventTimer = 0;
+    this.nextEventCountdown = 14;
 
     const biome = this.environment.getActiveBiome();
     this.world.setBiome(biome);
@@ -363,12 +335,6 @@ export class Game {
     this.mainMenuUI.sync(this.storage.getData());
   }
 
-  private setGameMode(mode: GameMode): void {
-    this.activeGameMode = mode;
-    this.storage.updateSettings({ selectedGameMode: mode });
-    this.mainMenuUI.sync(this.storage.getData());
-  }
-
   private updateSettings(patch: Partial<GameSettings>): void {
     this.storage.updateSettings(patch);
     const s = this.storage.getSettings();
@@ -376,14 +342,7 @@ export class Game {
     this.world.setGraphicsQuality(s.graphicsQuality);
     this.playerCtrl.setDoubleJumpEnabled(s.doubleJumpEnabled);
     this.handControls.setConfig(s.gestureThreshold, s.gestureCooldownMs);
-    this.hud.updateMuted(s.muted);
     this.mainMenuUI.sync(this.storage.getData());
-  }
-
-  private toggleMute(): void {
-    const current = this.storage.getSettings().muted;
-    this.updateSettings({ muted: !current });
-    this.settingsUI.sync(this.storage.getSettings());
   }
 
   private async openCalibration(): Promise<void> {
@@ -398,7 +357,8 @@ export class Game {
 
   private prepareRun(immediate: boolean): void {
     this.audio.unlock();
-    this.resetWorldObjects();
+    this.player.setCharacter(this.storage.getSettings().selectedCharacter);
+    this.resetWorldObjects(false);
 
     if (this.activeControlMode === 'gesture') {
       this.handControls.attachRenderTarget(this.hud.cornerVideo, this.hud.cornerCanvas);
@@ -414,32 +374,19 @@ export class Game {
     } else {
       this.setPhase('ready');
       this.readyAutoStartTimer = this.activeControlMode === 'gesture' ? 0.9 : 0;
-      const daily = DifficultyManager.getTodayChallenge(this.storage.getData().completedDailyDates);
-      const dailyCheck = this.scoreManager.checkDailyProgress(daily);
       this.hud.updateStats(
-        this.scoreManager.getSnapshot(this.environment.getActiveBiome(), '', false, false, dailyCheck.text),
-        this.powerUps.getActiveList()
+        0.016,
+        this.scoreManager.getSnapshot(this.environment.getActiveBiome()),
+        this.powerUps.getActiveList(),
+        false
       );
     }
   }
 
-  private reviveRun(): void {
-    if (this.revivedThisRun) return;
-    if (!this.storage.consumeReviveToken()) return;
-    this.revivedThisRun = true;
-    this.dyingTimer = 0;
-    this.pendingFailureReason = '';
-
-    this.obstacles.clearNearZ(this.playerCtrl.getZ(), 22);
-    this.playerCtrl.reviveRecover();
-    this.powerUps.activate('shield');
-    this.audio.playPowerUp();
-    this.audio.startMusic();
-    this.setPhase('playing');
-  }
-
   private beginSprint(): void {
     this.audio.startMusic();
+    // Dramatic opening monster chase for the first 7 seconds!
+    this.triggerSpecialEvent('monster-chase', 7.5);
     this.setPhase('playing');
   }
 
@@ -456,7 +403,8 @@ export class Game {
   private returnToMenu(): void {
     this.audio.stopMusic();
     this.handControls.stopCamera();
-    this.resetWorldObjects();
+    this.player.setCharacter(this.storage.getSettings().selectedCharacter);
+    this.resetWorldObjects(true);
     this.mainMenuUI.sync(this.storage.getData());
     this.setPhase('menu');
   }
@@ -531,17 +479,59 @@ export class Game {
     }
   }
 
+  private triggerSpecialEvent(type: SpecialEventType, duration = 9.5): void {
+    this.activeEvent = type;
+    this.eventTimer = duration;
+    if (type === 'monster-chase') {
+      this.monster.startChase(duration);
+      this.audio.playMonsterChase();
+    } else if (type === 'temple-storm') {
+      this.world.particles.setRainEnabled(true);
+    }
+  }
+
+  private getEventLabel(): string {
+    if (this.activeEvent === 'monster-chase') return '⚠️ TEMPLE BEAST CHASE!';
+    if (this.activeEvent === 'narrow-bridge') return '🌉 NARROW BRIDGE CHALLENGE';
+    if (this.activeEvent === 'treasure-vault') return '💎 TREASURE COLLECTION ZONE';
+    if (this.activeEvent === 'bonus-coins') return '🪙 BONUS COIN SURGE';
+    if (this.activeEvent === 'temple-storm') return '⛈️ JUNGLE STORM';
+    return '';
+  }
+
+  private checkAchievements(dist: number, coins: number, avoided: number, speed: number): void {
+    const checks: Array<[boolean, string]> = [
+      [dist >= 500, 'dist_500'],
+      [dist >= 2000, 'dist_2000'],
+      [coins >= 50, 'coins_50'],
+      [avoided >= 25, 'avoid_25'],
+      [speed >= 28, 'speed_28'],
+    ];
+
+    for (const [cond, id] of checks) {
+      if (cond) {
+        const unlocked = this.storage.unlockAchievement(id);
+        if (unlocked) {
+          this.audio.playPowerUp();
+          this.hud.showToast(`🏆 ${unlocked.title} (+${unlocked.rewardCoins}c)`, 3.6);
+        }
+      }
+    }
+  }
+
   private triggerCollisionFailure(reason: string, isGapFall: boolean): void {
     if (this.dyingTimer > 0) return;
-    this.dyingTimer = 0.62;
+    this.dyingTimer = 0.72;
     this.pendingFailureReason = reason;
 
     if (!isGapFall) {
       this.playerCtrl.triggerStumble();
     }
+    this.monster.startChase(3.0);
+    this.audio.playMonsterChase();
     this.world.particles.emitBurst('impact', this.playerCtrl.getPosition().add(new THREE.Vector3(0, 1, 0)), 14);
     this.audio.playCollision();
-    this.world.triggerScreenShake(0.6, 0.5);
+    this.world.triggerScreenShake(0.6, 0.55);
 
     this.impactFlash.classList.add('flash');
     window.setTimeout(() => this.impactFlash.classList.remove('flash'), 220);
@@ -551,12 +541,7 @@ export class Game {
     this.audio.stopMusic();
     this.audio.playGameOver();
 
-    const snap = this.scoreManager.getSnapshot(
-      this.environment.getActiveBiome(),
-      this.pendingFailureReason,
-      false,
-      !this.revivedThisRun && this.storage.getData().reviveTokens > 0
-    );
+    const snap = this.scoreManager.getSnapshot(this.environment.getActiveBiome(), this.pendingFailureReason);
 
     const isNewRecord = this.storage.recordRun({
       score: snap.score,
@@ -570,13 +555,9 @@ export class Game {
     });
 
     const data = this.storage.getData();
-    const finalStats = {
-      ...snap,
-      isNewRecord,
-      canRevive: !this.revivedThisRun && data.reviveTokens > 0,
-    };
+    const finalStats = { ...snap, isNewRecord };
 
-    this.gameOverUI.render(finalStats, data.bestScore, data.reviveTokens);
+    this.gameOverUI.render(finalStats, data.bestScore);
     this.mainMenuUI.sync(data);
     this.setPhase('gameover');
   }
@@ -588,15 +569,26 @@ export class Game {
     }
 
     const boostActive = this.powerUps.isActive('boost');
-    const shieldActive = this.powerUps.isActive('shield');
+    const shieldActive = this.powerUps.isActive('shield') || this.powerUps.isActive('health-protection');
     const magnetActive = this.powerUps.isActive('magnet');
-    const doubleCoins = this.powerUps.isActive('double-coins');
     const doubleScore = this.powerUps.isActive('multiplier');
 
     if (this.phase === 'playing') {
       if (this.dyingTimer > 0) {
         this.dyingTimer -= dt;
         this.playerCtrl.update(dt, 0, false, false, false, false);
+        this.monster.update(dt, this.playerCtrl.getX(), this.playerCtrl.getZ(), 18, true);
+        this.followCamera.update(
+          dt,
+          this.playerCtrl.getX(),
+          this.playerCtrl.getY(),
+          this.playerCtrl.getZ(),
+          false,
+          1,
+          false,
+          false,
+          true
+        );
         this.world.update(dt, this.playerCtrl.getZ(), 0, false, this.followCamera.camera);
         if (this.dyingTimer <= 0) {
           this.finalizeGameOver();
@@ -609,19 +601,55 @@ export class Game {
         const overGap = this.environment.isOverGap(playerX, playerZ);
 
         this.playerCtrl.update(dt, speed, true, overGap, shieldActive, boostActive);
+        this.monster.update(dt, playerX, playerZ, speed, false);
 
         if (this.playerCtrl.getIsFallingIntoGap() && this.playerCtrl.getY() < -1.35) {
-          this.triggerCollisionFailure('Fell into a Broken Bridge Chasm', true);
+          const protectedBy = this.powerUps.consumeProtection();
+          if (protectedBy) {
+            this.playerCtrl.reviveRecover();
+            this.obstacles.clearNearZ(this.playerCtrl.getZ(), 14);
+            this.audio.playShieldBreak();
+            this.hud.showToast(
+              protectedBy === 'health-protection' ? '❤️ HEALTH PROTECTION SAVED YOU!' : '🛡️ SHIELD SAVED YOU!',
+              2.5
+            );
+          } else {
+            this.triggerCollisionFailure('Fell into a Broken Bridge Chasm', true);
+          }
         }
 
-        // Advance world chunks & sync biome atmosphere
+        // Special Event Scheduler
+        if (this.activeEvent !== 'none') {
+          this.eventTimer -= dt;
+          if (this.eventTimer <= 0) {
+            if (this.activeEvent === 'temple-storm') {
+              this.world.particles.setRainEnabled(false);
+            }
+            this.activeEvent = 'none';
+            this.nextEventCountdown = 16 + Math.random() * 10;
+          }
+        } else {
+          this.nextEventCountdown -= dt;
+          if (this.nextEventCountdown <= 0) {
+            const events: SpecialEventType[] = [
+              'monster-chase',
+              'narrow-bridge',
+              'treasure-vault',
+              'bonus-coins',
+              'temple-storm',
+            ];
+            const pick = events[Math.floor(Math.random() * events.length)];
+            this.triggerSpecialEvent(pick, 9.5);
+          }
+        }
+
         const spawnedChunks = this.environment.update(dt, this.playerCtrl.getZ());
         const currentBiome = this.environment.getActiveBiome();
         this.world.setBiome(currentBiome);
         this.audio.setBiome(currentBiome);
 
         for (const chunk of spawnedChunks) {
-          this.levelGen.populateChunk(chunk, diffState, this.activeGameMode);
+          this.levelGen.populateChunk(chunk, diffState, this.activeGameMode, this.activeEvent);
         }
 
         const avoided = this.obstacles.update(dt, this.playerCtrl.getZ(), speed);
@@ -636,7 +664,7 @@ export class Game {
             pickedBatch.coinValue,
             pickedBatch.scoreBonus,
             pickedBatch.artifacts > 0 ? 'artifact' : pickedBatch.gems > 0 ? 'gem' : 'coin',
-            doubleCoins,
+            false,
             doubleScore
           );
           this.audio.playCoin(pickedBatch.gems > 0 || pickedBatch.artifacts > 0);
@@ -649,12 +677,8 @@ export class Game {
         if (powerPicked.length > 0) {
           this.audio.playPowerUp();
           this.world.particles.emitBurst('powerup', this.playerCtrl.getPosition().add(new THREE.Vector3(0, 1, 0)), 12);
-          if (powerPicked.includes('revive')) {
-            this.storage.addReviveTokenFromPickup();
-          }
         }
 
-        // Collision & Shield / Boost protection
         const hitResult = this.collision.checkObstacles(collider, this.obstacles.getActive());
         if (hitResult.nearMiss) {
           this.followCamera.triggerNearMiss();
@@ -664,17 +688,27 @@ export class Game {
 
         if (hitResult.hit) {
           if (boostActive) {
-            // Spirit boost smashes straight through obstacles
             this.obstacles.clearNearZ(this.playerCtrl.getZ(), 5);
             this.world.particles.emitBurst('impact', this.playerCtrl.getPosition(), 10);
             this.world.triggerScreenShake(0.25, 0.2);
-          } else if (this.powerUps.consumeShield()) {
-            this.obstacles.clearNearZ(this.playerCtrl.getZ(), 10);
-            this.audio.playShieldBreak();
-            this.world.triggerScreenShake(0.4, 0.32);
-            this.world.particles.emitBurst('powerup', this.playerCtrl.getPosition().add(new THREE.Vector3(0, 1, 0)), 16);
           } else {
-            this.triggerCollisionFailure(hitResult.reason, false);
+            const protectedBy = this.powerUps.consumeProtection();
+            if (protectedBy) {
+              this.obstacles.clearNearZ(this.playerCtrl.getZ(), 10);
+              this.audio.playShieldBreak();
+              this.world.triggerScreenShake(0.4, 0.32);
+              this.world.particles.emitBurst(
+                'powerup',
+                this.playerCtrl.getPosition().add(new THREE.Vector3(0, 1, 0)),
+                16
+              );
+              this.hud.showToast(
+                protectedBy === 'health-protection' ? '❤️ HEALTH PROTECTION SAVED YOU!' : '🛡️ SHIELD ABSORBED IMPACT!',
+                2.5
+              );
+            } else {
+              this.triggerCollisionFailure(hitResult.reason, false);
+            }
           }
         }
 
@@ -683,7 +717,18 @@ export class Game {
         if (dailyProgress.newlyCompleted) {
           this.storage.completeDailyChallenge(daily.dateKey, daily.rewardCoins);
           this.audio.playPowerUp();
+          this.hud.showToast(`🎯 DAILY CHALLENGE COMPLETE (+${daily.rewardCoins}c)!`, 3.5);
         }
+
+        const snap = this.scoreManager.getSnapshot(
+          currentBiome,
+          '',
+          false,
+          false,
+          dailyProgress.text,
+          this.getEventLabel()
+        );
+        this.checkAchievements(snap.distance, snap.coins, snap.obstaclesAvoided, snap.speedMetersPerSec);
 
         this.followCamera.update(
           dt,
@@ -691,20 +736,20 @@ export class Game {
           this.playerCtrl.getY(),
           this.playerCtrl.getZ(),
           this.playerCtrl.getIsSliding(),
-          diffState.currentSpeed / 14.5,
-          boostActive
+          diffState.currentSpeed / 14.0,
+          boostActive,
+          false,
+          false
         );
         this.world.update(dt, this.playerCtrl.getZ(), speed, boostActive, this.followCamera.camera);
-
-        this.hud.updateStats(
-          this.scoreManager.getSnapshot(currentBiome, '', false, false, dailyProgress.text),
-          this.powerUps.getActiveList()
-        );
+        this.hud.updateStats(dt, snap, this.powerUps.getActiveList(), boostActive);
       }
     } else if (this.phase !== 'paused') {
-      this.playerCtrl.update(dt, 0, false, false, false, false);
+      const isMenuPreview = this.phase === 'menu' || this.phase === 'loading' || this.phase === 'settings' || this.phase === 'rewards';
+      this.playerCtrl.update(dt, 0, false, false, false, false, isMenuPreview);
       this.environment.update(dt, this.playerCtrl.getZ());
       this.coins.update(dt, 0, 0, this.playerCtrl.getZ(), false);
+      this.followCamera.update(dt, 0, 0, 0, false, 1, false, isMenuPreview, this.phase === 'gameover');
       this.world.update(dt, this.playerCtrl.getZ(), 0, false, this.followCamera.camera);
     }
 

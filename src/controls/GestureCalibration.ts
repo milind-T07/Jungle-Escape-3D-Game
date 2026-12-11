@@ -7,10 +7,8 @@ export class GestureCalibration {
   private readonly trackingBadge = document.getElementById('cal-tracking-badge')!;
   private readonly trackingText = document.getElementById('cal-tracking-text')!;
   private readonly permBadge = document.getElementById('cal-perm-status')!;
-  private readonly confidenceReadout = document.getElementById('cal-confidence-readout')!;
   private readonly detectedBadge = document.getElementById('cal-detected-gesture')!;
   private readonly posReadout = document.getElementById('cal-pos-readout')!;
-  private readonly neutralReadout = document.getElementById('cal-neutral-readout')!;
   private readonly rangeReadout = document.getElementById('cal-range-readout')!;
   private readonly lowLightHintEl = document.getElementById('cal-lowlight-hint')!;
   private readonly errorBox = document.getElementById('cal-error-box')!;
@@ -36,7 +34,6 @@ export class GestureCalibration {
     onConfigChange: (threshold: number, cooldownMs: number) => void,
     onCalibrated: () => void,
     onFallbackKeyboard: () => void,
-    onFallbackMouse: () => void,
     onStartGame: () => void,
     onBack: () => void
   ) {
@@ -72,13 +69,6 @@ export class GestureCalibration {
       this.updateConfirmBanner();
     });
 
-    document.getElementById('btn-cal-confirm')!.addEventListener('click', () => {
-      this.handControls.setLearningRange(false);
-      this.neutralRecorded = true;
-      onCalibrated();
-      this.updateConfirmBanner();
-    });
-
     document.getElementById('btn-cal-retry-cam')!.addEventListener('click', () => {
       void this.activateCamera();
     });
@@ -87,12 +77,6 @@ export class GestureCalibration {
       this.handControls.setLearningRange(false);
       this.handControls.stopCamera();
       onFallbackKeyboard();
-    });
-
-    document.getElementById('btn-cal-fallback-mouse')!.addEventListener('click', () => {
-      this.handControls.setLearningRange(false);
-      this.handControls.stopCamera();
-      onFallbackMouse();
     });
 
     const pushConfig = () => {
@@ -146,7 +130,7 @@ export class GestureCalibration {
 
   private async activateCamera(): Promise<void> {
     this.errorBox.classList.add('hidden');
-    this.trackingText.textContent = 'Requesting Webcam & Loading 21-Landmark AI...';
+    this.trackingText.textContent = 'Starting Webcam & MediaPipe AI...';
     const ok = await this.handControls.startCamera(this.calVideo, this.calCanvas);
     if (!ok) {
       this.trackingBadge.classList.remove('online');
@@ -164,13 +148,13 @@ export class GestureCalibration {
   private updateConfirmBanner(): void {
     const count = this.verifiedTests.size;
     if (this.neutralRecorded && count >= 4) {
-      this.confirmStatusEl.textContent = 'FINGER RANGE LEARNED & CALIBRATED ✓ Ready to Run!';
+      this.confirmStatusEl.textContent = 'FINGER CALIBRATED ✓ Ready to Sprint!';
       this.confirmStatusEl.classList.add('ready');
     } else if (this.neutralRecorded) {
-      this.confirmStatusEl.textContent = `Neutral Finger Pose Set • Move Index Finger (${count}/4 tested)`;
+      this.confirmStatusEl.textContent = `Neutral Finger Set • Test Gestures (${count}/4)`;
       this.confirmStatusEl.classList.remove('ready');
     } else {
-      this.confirmStatusEl.textContent = `Step: Hold hand still, relax other fingers & click Set Neutral (${count}/4)`;
+      this.confirmStatusEl.textContent = `Hold hand still & click Calibrate Neutral (${count}/4)`;
       this.confirmStatusEl.classList.remove('ready');
     }
   }
@@ -199,25 +183,20 @@ export class GestureCalibration {
     if (!t.cameraActive) {
       this.trackingBadge.classList.remove('online');
       this.trackingText.textContent = 'Camera Stopped';
-      this.confidenceReadout.textContent = '0%';
     } else if (t.hasHand && t.indexClear) {
       this.trackingBadge.classList.add('online');
-      this.trackingText.textContent = 'Index Finger Tracked';
-      this.confidenceReadout.textContent = `${Math.round(t.confidence * 100)}%`;
+      this.trackingText.textContent = `Index Tracked (${Math.round(t.confidence * 100)}%)`;
     } else if (t.hasHand) {
       this.trackingBadge.classList.remove('online');
       this.trackingText.textContent = 'Index Finger Obscured';
-      this.confidenceReadout.textContent = `${Math.round(t.confidence * 100)}%`;
     } else {
       this.trackingBadge.classList.remove('online');
       this.trackingText.textContent = 'Show Index Finger to Camera';
-      this.confidenceReadout.textContent = '0%';
     }
 
     this.lowLightHintEl.classList.toggle('hidden', !t.lowLightHint || !t.cameraActive);
     this.detectedBadge.textContent = t.gesture;
     this.posReadout.textContent = `${t.relX.toFixed(2)}, ${t.relY.toFixed(2)}`;
-    this.neutralReadout.textContent = `${t.neutralRelX.toFixed(2)}, ${t.neutralRelY.toFixed(2)}`;
 
     const r = t.rangeStats;
     this.rangeReadout.textContent = r.learned

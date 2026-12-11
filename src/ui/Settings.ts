@@ -14,7 +14,6 @@ export class SettingsUI {
   private readonly sfxSlider = document.getElementById('setting-sfx-vol') as HTMLInputElement;
   private readonly sfxVal = document.getElementById('setting-sfx-val')!;
   private readonly graphicsSelect = document.getElementById('setting-graphics') as HTMLSelectElement;
-  private readonly doubleJumpCheckbox = document.getElementById('setting-double-jump') as HTMLInputElement;
   private readonly muteCheckbox = document.getElementById('setting-mute') as HTMLInputElement;
 
   constructor(callbacks: SettingsCallbacks) {
@@ -33,11 +32,6 @@ export class SettingsUI {
     this.graphicsSelect.addEventListener('change', () => {
       callbacks.onButtonClickSound();
       callbacks.onChange({ graphicsQuality: this.graphicsSelect.value as GraphicsQuality });
-    });
-
-    this.doubleJumpCheckbox.addEventListener('change', () => {
-      callbacks.onButtonClickSound();
-      callbacks.onChange({ doubleJumpEnabled: this.doubleJumpCheckbox.checked });
     });
 
     this.muteCheckbox.addEventListener('change', () => {
@@ -64,7 +58,6 @@ export class SettingsUI {
     this.sfxSlider.value = String(sfxPct);
     this.sfxVal.textContent = `${sfxPct}%`;
     this.graphicsSelect.value = settings.graphicsQuality;
-    this.doubleJumpCheckbox.checked = settings.doubleJumpEnabled;
     this.muteCheckbox.checked = settings.muted;
   }
 }

@@ -1,4 +1,5 @@
 import {
+  AchievementDef,
   BiomeType,
   CharacterId,
   ControlMode,
@@ -7,14 +8,22 @@ import {
   PowerUpType,
 } from '../game/GameState';
 
+export const ACHIEVEMENTS_CATALOG: AchievementDef[] = [
+  { id: 'dist_500', title: 'Jungle Runner (500m)', rewardCoins: 50 },
+  { id: 'dist_2000', title: 'Temple Pathfinder (2,000m)', rewardCoins: 150 },
+  { id: 'coins_50', title: 'Treasure Seeker (50 Coins Run)', rewardCoins: 75 },
+  { id: 'avoid_25', title: 'Reflex Master (25 Obstacles Run)', rewardCoins: 80 },
+  { id: 'speed_28', title: 'Blazing Sprint (28 m/s)', rewardCoins: 100 },
+];
+
 export interface GameSettings {
   musicVolume: number;
   sfxVolume: number;
   muted: boolean;
   graphicsQuality: GraphicsQuality;
   preferredControl: ControlMode;
-  gestureThreshold: number; // 0.08..0.25 (lower = more sensitive)
-  gestureCooldownMs: number; // 350..800
+  gestureThreshold: number;
+  gestureCooldownMs: number;
   doubleJumpEnabled: boolean;
   selectedCharacter: CharacterId;
   selectedEnvironment: BiomeType | 'auto';
@@ -34,8 +43,8 @@ export interface PowerUpUpgradeLevels {
   magnet: number;
   shield: number;
   boost: number;
-  'double-coins': number;
   multiplier: number;
+  'health-protection': number;
 }
 
 export interface SaveData {
@@ -49,6 +58,7 @@ export interface SaveData {
   reviveTokens: number;
   unlockedCharacters: CharacterId[];
   unlockedEnvironments: BiomeType[];
+  unlockedAchievements: string[];
   powerUpLevels: PowerUpUpgradeLevels;
   leaderboard: LeaderboardEntry[];
   completedDailyDates: string[];
@@ -56,7 +66,7 @@ export interface SaveData {
   settings: GameSettings;
 }
 
-const STORAGE_KEY = 'jungle_escape_3d_master_v2';
+const STORAGE_KEY = 'jungle_escape_3d_realistic_v3';
 
 const DEFAULT_SAVE: SaveData = {
   bestScore: 0,
@@ -69,12 +79,13 @@ const DEFAULT_SAVE: SaveData = {
   reviveTokens: 1,
   unlockedCharacters: ['default-adventurer'],
   unlockedEnvironments: ['ancient-jungle', 'temple-ruins', 'river-bridges'],
+  unlockedAchievements: [],
   powerUpLevels: {
     magnet: 1,
     shield: 1,
     boost: 1,
-    'double-coins': 1,
     multiplier: 1,
+    'health-protection': 1,
   },
   leaderboard: [],
   completedDailyDates: [],
@@ -85,7 +96,7 @@ const DEFAULT_SAVE: SaveData = {
     muted: false,
     graphicsQuality: 'high',
     preferredControl: 'keyboard',
-    gestureThreshold: 0.28, // Normalized relative to palm scale (0.14..0.50)
+    gestureThreshold: 0.28,
     gestureCooldownMs: 480,
     doubleJumpEnabled: true,
     selectedCharacter: 'default-adventurer',
@@ -106,15 +117,19 @@ export class StorageManager {
       const raw = window.localStorage.getItem(STORAGE_KEY);
       if (!raw) return structuredClone(DEFAULT_SAVE);
       const parsed = JSON.parse(raw) as Partial<SaveData>;
+      const quality = (parsed.settings?.graphicsQuality as string) === 'ultra' ? 'high' : parsed.settings?.graphicsQuality;
       return {
         ...structuredClone(DEFAULT_SAVE),
         ...parsed,
-        unlockedCharacters: Array.isArray(parsed.unlockedCharacters) && parsed.unlockedCharacters.length > 0
-          ? parsed.unlockedCharacters
-          : [...DEFAULT_SAVE.unlockedCharacters],
-        unlockedEnvironments: Array.isArray(parsed.unlockedEnvironments) && parsed.unlockedEnvironments.length > 0
-          ? parsed.unlockedEnvironments
-          : [...DEFAULT_SAVE.unlockedEnvironments],
+        unlockedCharacters:
+          Array.isArray(parsed.unlockedCharacters) && parsed.unlockedCharacters.length > 0
+            ? parsed.unlockedCharacters
+            : [...DEFAULT_SAVE.unlockedCharacters],
+        unlockedEnvironments:
+          Array.isArray(parsed.unlockedEnvironments) && parsed.unlockedEnvironments.length > 0
+            ? parsed.unlockedEnvironments
+            : [...DEFAULT_SAVE.unlockedEnvironments],
+        unlockedAchievements: Array.isArray(parsed.unlockedAchievements) ? parsed.unlockedAchievements : [],
         powerUpLevels: {
           ...DEFAULT_SAVE.powerUpLevels,
           ...(parsed.powerUpLevels ?? {}),
@@ -124,6 +139,7 @@ export class StorageManager {
         settings: {
           ...DEFAULT_SAVE.settings,
           ...(parsed.settings ?? {}),
+          graphicsQuality: (quality as GraphicsQuality) ?? 'high',
         },
       };
     } catch {
@@ -157,6 +173,16 @@ export class StorageManager {
     this.save();
   }
 
+  unlockAchievement(id: string): AchievementDef | null {
+    if (this.data.unlockedAchievements.includes(id)) return null;
+    const def = ACHIEVEMENTS_CATALOG.find((a) => a.id === id);
+    if (!def) return null;
+    this.data.unlockedAchievements.push(id);
+    this.data.totalCoins += def.rewardCoins;
+    this.save();
+    return def;
+  }
+
   spendCoins(amount: number): boolean {
     if (this.data.totalCoins < amount) return false;
     this.data.totalCoins -= amount;
@@ -182,19 +208,11 @@ export class StorageManager {
     return true;
   }
 
-  upgradePowerUp(type: Exclude<PowerUpType, 'revive'>, cost: number): boolean {
+  upgradePowerUp(type: PowerUpType, cost: number): boolean {
     const curr = this.data.powerUpLevels[type];
     if (curr >= 5) return false;
     if (!this.spendCoins(cost)) return false;
     this.data.powerUpLevels[type] = curr + 1;
-    this.save();
-    return true;
-  }
-
-  buyReviveToken(cost: number): boolean {
-    if (this.data.reviveTokens >= 5) return false;
-    if (!this.spendCoins(cost)) return false;
-    this.data.reviveTokens += 1;
     this.save();
     return true;
   }
@@ -204,13 +222,6 @@ export class StorageManager {
     this.data.reviveTokens -= 1;
     this.save();
     return true;
-  }
-
-  addReviveTokenFromPickup(): void {
-    if (this.data.reviveTokens < 5) {
-      this.data.reviveTokens += 1;
-      this.save();
-    }
   }
 
   completeDailyChallenge(dateKey: string, rewardCoins: number): boolean {

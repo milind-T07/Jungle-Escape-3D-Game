@@ -112,7 +112,8 @@ export class ScoreManager {
     failureReason = '',
     isNewRecord = false,
     canRevive = false,
-    dailyText = ''
+    dailyText = '',
+    activeEventLabel = ''
   ): RunStats {
     return {
       score: Math.floor(this.score),
@@ -133,6 +134,7 @@ export class ScoreManager {
       gameMode: this.mode,
       dailyProgressText: dailyText,
       dailyCompletedNow: this.dailyCompletedThisRun,
+      activeEventLabel,
     };
   }
 }

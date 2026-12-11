@@ -33,7 +33,6 @@ export class PlayerController {
   private slideTimer = 0;
   private isStumbling = false;
   private isFallingIntoGap = false;
-
   private lastFootstepPhase = 0;
 
   private readonly jumpVelocity = 13.5;
@@ -173,7 +172,8 @@ export class PlayerController {
     isPlaying: boolean,
     overGap: boolean,
     shieldActive: boolean,
-    boostActive: boolean
+    boostActive: boolean,
+    isMenuPreview = false
   ): void {
     const targetX = this.targetLane * LANE_WIDTH;
     const prevX = this.currentX;
@@ -182,8 +182,6 @@ export class PlayerController {
 
     if (isPlaying && !this.isStumbling) {
       this.currentZ -= forwardSpeed * dt;
-
-      // Boost protects against gaps automatically by hovering across
       const effectiveOverGap = overGap && !boostActive;
 
       if (this.isJumping || this.isFallingIntoGap || effectiveOverGap) {
@@ -194,6 +192,7 @@ export class PlayerController {
           this.currentY = 0;
           this.velocityY = 0;
           if (this.isJumping) {
+            this.anim.triggerLandingSquash();
             this.onLand?.(new THREE.Vector3(this.currentX, 0.08, this.currentZ));
           }
           this.isJumping = false;
@@ -247,7 +246,8 @@ export class PlayerController {
       laneTilt,
       this.currentY,
       shieldActive,
-      boostActive
+      boostActive,
+      isMenuPreview
     );
   }
 

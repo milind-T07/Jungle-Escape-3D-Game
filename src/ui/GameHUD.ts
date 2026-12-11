@@ -3,7 +3,6 @@ import { ActivePowerUpState, ControlMode, GamePhase, PowerUpType, RunStats } fro
 
 export interface GameHUDCallbacks {
   onPause: () => void;
-  onToggleSound: () => void;
   onToggleCornerCamera: () => void;
   onStartFromReady: () => void;
 }
@@ -12,29 +11,21 @@ const POWERUP_LABELS: Record<PowerUpType, string> = {
   magnet: '🧲 MAGNET',
   shield: '🛡️ SHIELD',
   boost: '⚡ BOOST',
-  'double-coins': '🪙 2x COINS',
   multiplier: '✨ 2x SCORE',
-  revive: '☥ REVIVE',
+  'health-protection': '❤️ HEALTH SHIELD',
 };
 
 export class GameHUD {
   private readonly root = document.getElementById('game-hud')!;
-  private readonly scoreEl = document.getElementById('hud-score')!;
   private readonly distanceEl = document.getElementById('hud-distance')!;
   private readonly coinsEl = document.getElementById('hud-coins-num')!;
   private readonly speedEl = document.getElementById('hud-speed')!;
-  private readonly difficultyEl = document.getElementById('hud-difficulty')!;
-  private readonly biomeBadge = document.getElementById('hud-biome-badge')!;
   private readonly powerupsList = document.getElementById('hud-powerups-list')!;
-  private readonly dailyBanner = document.getElementById('hud-daily-banner')!;
-  private readonly controlIconEl = document.getElementById('hud-control-icon')!;
-  private readonly controlTextEl = document.getElementById('hud-control-text')!;
-  private readonly webcamStatusPill = document.getElementById('hud-webcam-status')!;
-  private readonly webcamStatusText = document.getElementById('hud-webcam-status-text')!;
-  private readonly muteBtn = document.getElementById('hud-mute-btn') as HTMLButtonElement;
+  private readonly eventBanner = document.getElementById('hud-event-banner')!;
   private readonly readyBanner = document.getElementById('hud-ready-banner')!;
   private readonly readyHint = document.getElementById('hud-ready-hint')!;
   private readonly mouseBar = document.getElementById('mouse-controls-bar')!;
+  private readonly speedBlurOverlay = document.getElementById('speed-blur-overlay')!;
 
   private readonly cornerWidget = document.getElementById('webcam-corner-widget')!;
   private readonly cornerDot = document.getElementById('corner-cam-dot')!;
@@ -45,16 +36,13 @@ export class GameHUD {
   readonly cornerVideo = document.getElementById('webcam-video') as HTMLVideoElement;
   readonly cornerCanvas = document.getElementById('webcam-overlay') as HTMLCanvasElement;
 
-  private displayedScore = 0;
+  private transientToast = '';
+  private transientToastTimer = 0;
 
   constructor(callbacks: GameHUDCallbacks) {
     document.getElementById('hud-pause-btn')!.addEventListener('click', (e) => {
       e.stopPropagation();
       callbacks.onPause();
-    });
-    this.muteBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      callbacks.onToggleSound();
     });
     this.cornerToggleBtn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -66,8 +54,16 @@ export class GameHUD {
   }
 
   resetDisplay(): void {
-    this.displayedScore = 0;
     this.powerupsList.innerHTML = '';
+    this.transientToast = '';
+    this.transientToastTimer = 0;
+    this.eventBanner.classList.add('hidden');
+    this.speedBlurOverlay.classList.remove('active');
+  }
+
+  showToast(message: string, durationSec = 3.2): void {
+    this.transientToast = message;
+    this.transientToastTimer = durationSec;
   }
 
   updateVisibility(phase: GamePhase, mode: ControlMode): void {
@@ -88,51 +84,39 @@ export class GameHUD {
 
     const showCornerCam = mode === 'gesture' && (phase === 'ready' || phase === 'playing' || phase === 'paused');
     this.cornerWidget.classList.toggle('hidden', !showCornerCam);
-    this.webcamStatusPill.classList.toggle('hidden', mode !== 'gesture');
-
-    if (mode === 'keyboard') {
-      this.controlIconEl.textContent = '⌨';
-      this.controlTextEl.textContent = 'KEYBOARD';
-    } else if (mode === 'mouse') {
-      this.controlIconEl.textContent = '🖱';
-      this.controlTextEl.textContent = 'MOUSE';
-    } else {
-      this.controlIconEl.textContent = '☝';
-      this.controlTextEl.textContent = 'FINGER AI';
-    }
   }
 
-  updateStats(stats: RunStats, powerUps: ActivePowerUpState[]): void {
-    // Smoothly animate numeric score counter
-    this.displayedScore += (stats.score - this.displayedScore) * 0.35;
-    if (Math.abs(stats.score - this.displayedScore) < 1.5) {
-      this.displayedScore = stats.score;
-    }
-
-    this.scoreEl.textContent = Math.floor(this.displayedScore).toLocaleString();
+  updateStats(dt: number, stats: RunStats, powerUps: ActivePowerUpState[], boostActive: boolean): void {
     this.distanceEl.textContent = `${stats.distance.toLocaleString()} m`;
     this.coinsEl.textContent = stats.coins.toString();
     this.speedEl.textContent = `${stats.speedMetersPerSec.toFixed(1)} m/s`;
-    this.difficultyEl.textContent = `T${stats.difficultyTier} • ${stats.difficultyName}`;
-    this.biomeBadge.textContent = stats.currentBiome.replace(/-/g, ' ').toUpperCase();
 
-    if (stats.dailyProgressText) {
-      this.dailyBanner.classList.remove('hidden');
-      this.dailyBanner.textContent = stats.dailyProgressText;
-    } else {
-      this.dailyBanner.classList.add('hidden');
+    // High-speed motion blur vignette
+    this.speedBlurOverlay.classList.toggle('active', boostActive || stats.speedMetersPerSec >= 23.5);
+
+    if (this.transientToastTimer > 0) {
+      this.transientToastTimer = Math.max(0, this.transientToastTimer - dt);
     }
 
-    // Active power-ups HUD
+    const bannerText = this.transientToastTimer > 0 ? this.transientToast : stats.activeEventLabel;
+    if (bannerText) {
+      this.eventBanner.textContent = bannerText;
+      this.eventBanner.classList.remove('hidden');
+    } else {
+      this.eventBanner.classList.add('hidden');
+    }
+
     if (powerUps.length === 0) {
       if (this.powerupsList.childElementCount > 0) this.powerupsList.innerHTML = '';
     } else {
       this.powerupsList.innerHTML = powerUps
         .map((p) => {
-          const pct = Math.max(0, Math.min(100, (p.remaining / p.duration) * 100));
+          const isHealth = p.type === 'health-protection';
+          const pct = isHealth ? 100 : Math.max(0, Math.min(100, (p.remaining / p.duration) * 100));
+          const suffix = isHealth ? 'READY' : `${p.remaining.toFixed(1)}s`;
           return `
             <div class="powerup-hud-pill">
-              <div>${POWERUP_LABELS[p.type]} (${p.remaining.toFixed(1)}s)</div>
+              <div>${POWERUP_LABELS[p.type]} (${suffix})</div>
               <div class="powerup-bar-track">
                 <div class="powerup-bar-fill" style="width:${pct}%"></div>
               </div>
@@ -143,32 +127,22 @@ export class GameHUD {
     }
   }
 
-  updateMuted(muted: boolean): void {
-    this.muteBtn.textContent = muted ? '🔇' : '🔊';
-  }
-
   updateWebcamTelemetry(t: HandTrackingTelemetry): void {
-    this.cornerToggleBtn.textContent = t.cameraActive ? 'STOP CAM' : 'START CAM';
+    this.cornerToggleBtn.textContent = t.cameraActive ? 'STOP' : 'START';
 
     if (!t.cameraActive) {
       this.cornerDot.classList.remove('online');
-      this.webcamStatusPill.classList.remove('online');
       this.cornerLabel.textContent = 'CAM OFF';
-      this.webcamStatusText.textContent = 'CAM OFF';
       this.cornerGesturePill.textContent = 'STOPPED';
       return;
     }
 
     if (t.hasHand && t.indexClear) {
       this.cornerDot.classList.add('online');
-      this.webcamStatusPill.classList.add('online');
       this.cornerLabel.textContent = `INDEX ${Math.round(t.confidence * 100)}%`;
-      this.webcamStatusText.textContent = 'FINGER OK';
     } else {
       this.cornerDot.classList.remove('online');
-      this.webcamStatusPill.classList.remove('online');
       this.cornerLabel.textContent = t.hasHand ? 'UNCLEAR' : 'NO FINGER';
-      this.webcamStatusText.textContent = 'NO FINGER';
     }
 
     this.cornerGesturePill.textContent = t.gesture;

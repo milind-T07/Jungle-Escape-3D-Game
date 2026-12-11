@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GraphicsQuality } from '../game/GameState';
 import { ObjectPool } from '../utils/ObjectPool';
 
-export type BurstKind = 'coin' | 'gem' | 'dust' | 'fire' | 'impact' | 'powerup';
+export type BurstKind = 'coin' | 'gem' | 'dust' | 'fire' | 'smoke' | 'impact' | 'powerup';
 
 interface BurstParticle {
   mesh: THREE.Mesh;
@@ -26,7 +26,7 @@ export class ParticleSystem {
 
   private readonly leafGroup: THREE.Group;
   private readonly leaves: THREE.Mesh[] = [];
-  private readonly leafCount = 34;
+  private readonly leafCount = 32;
 
   private readonly speedLineGroup: THREE.Group;
   private readonly speedLines: THREE.Mesh[] = [];
@@ -38,13 +38,15 @@ export class ParticleSystem {
   private readonly burstGeo = new THREE.OctahedronGeometry(0.11, 0);
   private readonly coinMat = new THREE.MeshBasicMaterial({ color: '#ffe570' });
   private readonly gemMat = new THREE.MeshBasicMaterial({ color: '#47ffb0' });
-  private readonly dustMat = new THREE.MeshBasicMaterial({ color: '#cbb992', transparent: true, opacity: 0.72 });
+  private readonly dustMat = new THREE.MeshBasicMaterial({ color: '#cbb992', transparent: true, opacity: 0.65 });
   private readonly fireMat = new THREE.MeshBasicMaterial({ color: '#ff8a24' });
+  private readonly smokeMat = new THREE.MeshBasicMaterial({ color: '#6b726e', transparent: true, opacity: 0.45 });
   private readonly impactMat = new THREE.MeshBasicMaterial({ color: '#ff5238' });
   private readonly powerupMat = new THREE.MeshBasicMaterial({ color: '#6be8ff' });
 
   private quality: GraphicsQuality = 'high';
   private rainEnabled = false;
+  private smokeTimer = 0;
 
   constructor(scene: THREE.Scene, quality: GraphicsQuality) {
     this.scene = scene;
@@ -68,10 +70,9 @@ export class ParticleSystem {
       (p) => {
         p.mesh.visible = false;
       },
-      70
+      80
     );
 
-    // Floating fireflies / glowing dust motes
     this.ambientPositions = new Float32Array(this.ambientCount * 3);
     for (let i = 0; i < this.ambientCount; i += 1) {
       this.ambientPositions[i * 3] = (Math.random() - 0.5) * 28;
@@ -84,12 +85,11 @@ export class ParticleSystem {
       color: '#ffe885',
       size: 0.16,
       transparent: true,
-      opacity: 0.82,
+      opacity: 0.8,
     });
     this.ambientPoints = new THREE.Points(ambGeo, ambMat);
     this.scene.add(this.ambientPoints);
 
-    // Falling jungle leaves
     this.leafGroup = new THREE.Group();
     const leafGeo = new THREE.PlaneGeometry(0.24, 0.12);
     const leafMat = new THREE.MeshBasicMaterial({
@@ -107,26 +107,24 @@ export class ParticleSystem {
     }
     this.scene.add(this.leafGroup);
 
-    // High-speed radial wind / speed lines
     this.speedLineGroup = new THREE.Group();
-    const lineGeo = new THREE.BoxGeometry(0.03, 0.03, 2.8);
+    const lineGeo = new THREE.BoxGeometry(0.03, 0.03, 3.0);
     const lineMat = new THREE.MeshBasicMaterial({
       color: '#e6fff5',
       transparent: true,
-      opacity: 0.32,
+      opacity: 0.34,
     });
-    for (let i = 0; i < 20; i += 1) {
+    for (let i = 0; i < 22; i += 1) {
       const line = new THREE.Mesh(lineGeo, lineMat);
-      const angle = (i / 20) * Math.PI * 2;
-      const radius = 3.2 + (i % 3) * 0.9;
-      line.position.set(Math.cos(angle) * radius, 2.5 + Math.sin(angle) * radius * 0.65, -i * 1.1);
+      const angle = (i / 22) * Math.PI * 2;
+      const radius = 3.1 + (i % 3) * 0.9;
+      line.position.set(Math.cos(angle) * radius, 2.4 + Math.sin(angle) * radius * 0.65, -i * 1.1);
       this.speedLineGroup.add(line);
       this.speedLines.push(line);
     }
     this.speedLineGroup.visible = false;
     this.scene.add(this.speedLineGroup);
 
-    // Atmospheric rain streaks (for storm/night/river biomes)
     this.rainPositions = new Float32Array(this.rainCount * 3);
     for (let i = 0; i < this.rainCount; i += 1) {
       this.rainPositions[i * 3] = (Math.random() - 0.5) * 26;
@@ -139,7 +137,7 @@ export class ParticleSystem {
       color: '#a7e2f5',
       size: 0.12,
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.44,
     });
     this.rainPoints = new THREE.Points(rainGeo, rainMat);
     this.rainPoints.visible = false;
@@ -152,7 +150,7 @@ export class ParticleSystem {
     this.quality = quality;
     const enableRich = quality !== 'low';
     this.ambientPoints.visible = enableRich;
-    this.leafGroup.visible = quality === 'high' || quality === 'ultra';
+    this.leafGroup.visible = quality === 'high';
   }
 
   setRainEnabled(enabled: boolean): void {
@@ -165,7 +163,7 @@ export class ParticleSystem {
   }
 
   emitBurst(kind: BurstKind, origin: THREE.Vector3, count = 8): void {
-    const actualCount = this.quality === 'low' ? Math.min(3, count) : count;
+    const actualCount = this.quality === 'low' ? Math.min(2, count) : count;
     const mat =
       kind === 'coin'
         ? this.coinMat
@@ -175,21 +173,23 @@ export class ParticleSystem {
             ? this.dustMat
             : kind === 'fire'
               ? this.fireMat
-              : kind === 'powerup'
-                ? this.powerupMat
-                : this.impactMat;
+              : kind === 'smoke'
+                ? this.smokeMat
+                : kind === 'powerup'
+                  ? this.powerupMat
+                  : this.impactMat;
 
     for (let i = 0; i < actualCount; i += 1) {
       const p = this.burstPool.acquire();
       p.mesh.material = mat;
       p.mesh.position.copy(origin);
-      p.vx = (Math.random() - 0.5) * (kind === 'dust' ? 2.4 : 5.2);
-      p.vy = (kind === 'dust' ? 1.2 : 2.8) + Math.random() * 3.8;
-      p.vz = (Math.random() - 0.5) * 4.5;
-      p.maxLife = kind === 'dust' ? 0.35 : 0.55;
+      p.vx = (Math.random() - 0.5) * (kind === 'dust' || kind === 'smoke' ? 2.2 : 5.2);
+      p.vy = (kind === 'dust' ? 1.0 : kind === 'smoke' ? 2.2 : 2.8) + Math.random() * 3.4;
+      p.vz = (Math.random() - 0.5) * 4.0;
+      p.maxLife = kind === 'dust' ? 0.32 : kind === 'smoke' ? 0.75 : 0.55;
       p.life = p.maxLife;
-      p.gravity = kind === 'fire' ? 2.5 : -14;
-      p.scaleStart = kind === 'powerup' ? 1.4 : 1.0;
+      p.gravity = kind === 'fire' || kind === 'smoke' ? 2.8 : -14;
+      p.scaleStart = kind === 'smoke' ? 1.65 : kind === 'powerup' ? 1.4 : 1.0;
       p.mesh.scale.setScalar(p.scaleStart);
       p.mesh.visible = true;
       this.activeBursts.push(p);
@@ -197,7 +197,6 @@ export class ParticleSystem {
   }
 
   update(dt: number, playerZ: number, speed: number, boostActive: boolean): void {
-    // Update burst particles
     for (let i = this.activeBursts.length - 1; i >= 0; i -= 1) {
       const p = this.activeBursts[i];
       p.life -= dt;
@@ -216,7 +215,16 @@ export class ParticleSystem {
       p.mesh.scale.setScalar(Math.max(0.05, p.scaleStart * ratio));
     }
 
-    // Floating dust / fireflies
+    // Periodic ambient temple torch smoke & embers ahead
+    if (this.quality !== 'low') {
+      this.smokeTimer += dt;
+      if (this.smokeTimer > 0.42) {
+        this.smokeTimer = 0;
+        const side = Math.random() < 0.5 ? -1 : 1;
+        this.emitBurst('smoke', new THREE.Vector3(side * 4.8, 3.0, playerZ - 16 - Math.random() * 14), 2);
+      }
+    }
+
     if (this.ambientPoints.visible) {
       const now = performance.now() * 0.002;
       for (let i = 0; i < this.ambientCount; i += 1) {
@@ -230,7 +238,6 @@ export class ParticleSystem {
       this.ambientPoints.geometry.attributes.position.needsUpdate = true;
     }
 
-    // Falling jungle leaves
     if (this.leafGroup.visible) {
       for (let i = 0; i < this.leaves.length; i += 1) {
         const leaf = this.leaves[i];
@@ -247,15 +254,14 @@ export class ParticleSystem {
       }
     }
 
-    // Speed lines appear at high velocity or Spirit Boost
-    const showSpeedLines = this.quality !== 'low' && (boostActive || speed > 23);
+    const showSpeedLines = this.quality !== 'low' && (boostActive || speed > 21);
     this.speedLineGroup.visible = showSpeedLines;
     if (showSpeedLines) {
       this.speedLineGroup.position.z = playerZ - 4;
-      const stretch = boostActive ? 2.4 : Math.min(2.0, (speed - 20) * 0.12 + 0.8);
+      const stretch = boostActive ? 2.5 : Math.min(2.2, (speed - 19) * 0.13 + 0.85);
       for (let i = 0; i < this.speedLines.length; i += 1) {
         const line = this.speedLines[i];
-        line.position.z += dt * speed * 1.6;
+        line.position.z += dt * speed * 1.75;
         line.scale.z = stretch;
         if (line.position.z > 8) {
           line.position.z = -24 - Math.random() * 8;
@@ -263,7 +269,6 @@ export class ParticleSystem {
       }
     }
 
-    // Rain streaks
     if (this.rainEnabled) {
       for (let i = 0; i < this.rainCount; i += 1) {
         const idx = i * 3;

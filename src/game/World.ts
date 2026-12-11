@@ -329,11 +329,11 @@ export class World {
       foliageMatB: new THREE.MeshStandardMaterial({ color: '#2e8a49', roughness: 0.76, side: THREE.DoubleSide }),
       waterMat: new THREE.MeshStandardMaterial({
         map: waterTexture,
-        color: '#29a6b8',
-        roughness: 0.25,
-        metalness: 0.2,
+        color: '#2aaec2',
+        roughness: 0.08,
+        metalness: 0.55,
         transparent: true,
-        opacity: 0.88,
+        opacity: 0.9,
       }),
       waterfallMat: new THREE.MeshBasicMaterial({
         map: waterfallTexture,
@@ -446,13 +446,11 @@ export class World {
   setGraphicsQuality(quality: GraphicsQuality): void {
     this.quality = quality;
     const dpr =
-      quality === 'ultra'
-        ? Math.min(window.devicePixelRatio, 2)
-        : quality === 'high'
-          ? Math.min(window.devicePixelRatio, 1.75)
-          : quality === 'medium'
-            ? Math.min(window.devicePixelRatio, 1.35)
-            : 1;
+      quality === 'high'
+        ? Math.min(window.devicePixelRatio, 1.8)
+        : quality === 'medium'
+          ? Math.min(window.devicePixelRatio, 1.35)
+          : 1;
     this.renderer.setPixelRatio(dpr);
 
     if (quality === 'low') {
@@ -526,7 +524,7 @@ export class World {
   }
 
   render(camera: THREE.Camera): void {
-    if (this.quality === 'ultra') {
+    if (this.quality === 'high') {
       if (!this.composer) {
         this.setupPostProcessing(camera);
       } else if (this.renderPass) {

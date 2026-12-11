@@ -1,39 +1,32 @@
 import { DifficultyManager } from '../game/DifficultyManager';
-import { ControlMode, GameMode } from '../game/GameState';
+import { CharacterId, ControlMode } from '../game/GameState';
+import { CHARACTER_CATALOG } from '../player/Player';
 import { SaveData } from '../utils/Storage';
 
 export interface MainMenuCallbacks {
   onPlay: () => void;
-  onQuickLaunchControl: (mode: ControlMode) => void;
-  onOpenControls: () => void;
   onSelectControlMode: (mode: ControlMode) => void;
-  onSelectGameMode: (mode: GameMode) => void;
-  onContinueFromControls: () => void;
-  onOpenCharacters: () => void;
-  onOpenEnvironments: () => void;
-  onOpenShop: () => void;
-  onOpenLeaderboard: () => void;
-  onOpenStatistics: () => void;
-  onOpenHowTo: () => void;
+  onPreviewCharacter: (id: CharacterId) => void;
+  onUnlockCharacter: (id: CharacterId, cost: number) => void;
+  onOpenRewards: () => void;
   onOpenSettings: () => void;
-  onToggleSound: () => void;
-  onBackToMenu: () => void;
   onButtonClickSound: () => void;
 }
 
 export class MainMenuUI {
-  private readonly bestScoreEl = document.getElementById('menu-best-score')!;
+  private readonly bestDistEl = document.getElementById('menu-best-distance')!;
   private readonly totalCoinsEl = document.getElementById('menu-total-coins')!;
-  private readonly revivesEl = document.getElementById('menu-revives-count')!;
   private readonly dailySummaryEl = document.getElementById('menu-daily-summary')!;
-  private readonly controlLabelEl = document.getElementById('menu-control-label')!;
-  private readonly soundBtn = document.getElementById('menu-sound-btn') as HTMLButtonElement;
-  private readonly modeCards: HTMLButtonElement[];
-  private readonly gameModePills: HTMLButtonElement[];
+  private readonly charNameEl = document.getElementById('menu-char-name')!;
+  private readonly charStatusEl = document.getElementById('menu-char-status')!;
+  private readonly stageCharTitleEl = document.getElementById('stage-char-title')!;
+  private readonly charActionBtn = document.getElementById('btn-char-action') as HTMLButtonElement;
+  private readonly ctrlPills: HTMLButtonElement[];
+
+  private previewIndex = 0;
 
   constructor(callbacks: MainMenuCallbacks) {
-    this.modeCards = Array.from(document.querySelectorAll<HTMLButtonElement>('.control-mode-card'));
-    this.gameModePills = Array.from(document.querySelectorAll<HTMLButtonElement>('.game-mode-pill'));
+    this.ctrlPills = Array.from(document.querySelectorAll<HTMLButtonElement>('.ctrl-pill'));
 
     const bindClick = (id: string, fn: () => void) => {
       document.getElementById(id)!.addEventListener('click', () => {
@@ -43,75 +36,78 @@ export class MainMenuUI {
     };
 
     bindClick('btn-play', callbacks.onPlay);
-    bindClick('btn-quick-gesture', () => callbacks.onQuickLaunchControl('gesture'));
-    bindClick('btn-quick-keyboard', () => callbacks.onQuickLaunchControl('keyboard'));
-    bindClick('btn-quick-mouse', () => callbacks.onQuickLaunchControl('mouse'));
-    bindClick('btn-select-control', callbacks.onOpenControls);
-    bindClick('btn-characters', callbacks.onOpenCharacters);
-    bindClick('btn-environments', callbacks.onOpenEnvironments);
-    bindClick('btn-shop', callbacks.onOpenShop);
-    bindClick('btn-leaderboard', callbacks.onOpenLeaderboard);
-    bindClick('btn-statistics', callbacks.onOpenStatistics);
-    bindClick('btn-how-to-play', callbacks.onOpenHowTo);
-    bindClick('btn-settings', callbacks.onOpenSettings);
-    bindClick('menu-sound-btn', callbacks.onToggleSound);
-    bindClick('btn-controls-back', callbacks.onBackToMenu);
-    bindClick('btn-controls-continue', callbacks.onContinueFromControls);
-    bindClick('btn-howto-close', callbacks.onBackToMenu);
+    bindClick('menu-settings-btn', callbacks.onOpenSettings);
+    bindClick('btn-open-rewards', callbacks.onOpenRewards);
 
-    for (const card of this.modeCards) {
-      card.addEventListener('click', () => {
-        callbacks.onButtonClickSound();
-        const mode = card.dataset.mode as ControlMode;
-        callbacks.onSelectControlMode(mode);
-        this.highlightControlCard(mode);
-      });
-    }
+    bindClick('btn-char-prev', () => {
+      this.previewIndex = (this.previewIndex - 1 + CHARACTER_CATALOG.length) % CHARACTER_CATALOG.length;
+      callbacks.onPreviewCharacter(CHARACTER_CATALOG[this.previewIndex].id);
+    });
 
-    for (const pill of this.gameModePills) {
+    bindClick('btn-char-next', () => {
+      this.previewIndex = (this.previewIndex + 1) % CHARACTER_CATALOG.length;
+      callbacks.onPreviewCharacter(CHARACTER_CATALOG[this.previewIndex].id);
+    });
+
+    this.charActionBtn.addEventListener('click', () => {
+      callbacks.onButtonClickSound();
+      const char = CHARACTER_CATALOG[this.previewIndex];
+      callbacks.onUnlockCharacter(char.id, char.cost);
+    });
+
+    for (const pill of this.ctrlPills) {
       pill.addEventListener('click', () => {
         callbacks.onButtonClickSound();
-        const gm = pill.dataset.gamemode as GameMode;
-        callbacks.onSelectGameMode(gm);
-        this.highlightGameMode(gm);
+        const mode = pill.dataset.mode as ControlMode;
+        callbacks.onSelectControlMode(mode);
+        this.highlightControl(mode);
       });
     }
   }
 
-  sync(saveData: SaveData): void {
-    this.bestScoreEl.textContent = saveData.bestScore.toLocaleString();
+  sync(saveData: SaveData, previewId?: CharacterId): void {
+    this.bestDistEl.textContent = `${saveData.longestDistance.toLocaleString()} m`;
     this.totalCoinsEl.textContent = saveData.totalCoins.toLocaleString();
-    this.revivesEl.textContent = String(saveData.reviveTokens);
-    this.controlLabelEl.textContent = this.formatModeName(saveData.settings.preferredControl);
-    this.soundBtn.textContent = saveData.settings.muted ? '🔇' : '🔊';
-    this.soundBtn.setAttribute('aria-pressed', String(saveData.settings.muted));
+
+    const activePreviewId = previewId ?? saveData.settings.selectedCharacter;
+    const foundIdx = CHARACTER_CATALOG.findIndex((c) => c.id === activePreviewId);
+    if (foundIdx >= 0) this.previewIndex = foundIdx;
+
+    const char = CHARACTER_CATALOG[this.previewIndex];
+    const unlocked = saveData.unlockedCharacters.includes(char.id);
+    const equipped = saveData.settings.selectedCharacter === char.id;
+
+    this.charNameEl.textContent = char.name;
+    this.stageCharTitleEl.textContent = `${char.name} • ${char.title}`;
+
+    if (equipped) {
+      this.charStatusEl.textContent = 'Equipped';
+      this.charActionBtn.classList.add('hidden');
+    } else if (unlocked) {
+      this.charStatusEl.textContent = 'Unlocked';
+      this.charActionBtn.classList.remove('hidden');
+      this.charActionBtn.textContent = 'EQUIP';
+      this.charActionBtn.disabled = false;
+    } else {
+      this.charStatusEl.textContent = `${char.cost} Coins`;
+      this.charActionBtn.classList.remove('hidden');
+      this.charActionBtn.textContent = `UNLOCK (${char.cost})`;
+      this.charActionBtn.disabled = saveData.totalCoins < char.cost;
+    }
 
     const daily = DifficultyManager.getTodayChallenge(saveData.completedDailyDates);
     this.dailySummaryEl.textContent = daily.completed
-      ? `Daily Challenge Completed ✓ (+${daily.rewardCoins}c claimed)`
-      : `Daily Challenge: ${daily.title} (+${daily.rewardCoins}c)`;
+      ? 'Daily Challenge ✓'
+      : `Daily: ${daily.title}`;
 
-    this.highlightControlCard(saveData.settings.preferredControl);
-    this.highlightGameMode(saveData.settings.selectedGameMode);
+    this.highlightControl(saveData.settings.preferredControl);
   }
 
-  private highlightControlCard(mode: ControlMode): void {
-    for (const card of this.modeCards) {
-      const selected = card.dataset.mode === mode;
-      card.classList.toggle('selected', selected);
-      card.setAttribute('aria-pressed', String(selected));
+  private highlightControl(mode: ControlMode): void {
+    for (const pill of this.ctrlPills) {
+      const selected = pill.dataset.mode === mode;
+      pill.classList.toggle('selected', selected);
+      pill.setAttribute('aria-pressed', String(selected));
     }
-  }
-
-  private highlightGameMode(mode: GameMode): void {
-    for (const pill of this.gameModePills) {
-      pill.classList.toggle('selected', pill.dataset.gamemode === mode);
-    }
-  }
-
-  private formatModeName(mode: ControlMode): string {
-    if (mode === 'gesture') return 'FINGER AI';
-    if (mode === 'mouse') return 'MOUSE';
-    return 'KEYBOARD';
   }
 }

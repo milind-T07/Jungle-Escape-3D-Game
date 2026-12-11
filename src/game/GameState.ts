@@ -4,10 +4,7 @@ export type GamePhase =
   | 'control-select'
   | 'calibration'
   | 'characters'
-  | 'environments'
-  | 'shop'
-  | 'leaderboard'
-  | 'statistics'
+  | 'rewards'
   | 'howto'
   | 'settings'
   | 'ready'
@@ -17,7 +14,7 @@ export type GamePhase =
 
 export type ControlMode = 'keyboard' | 'mouse' | 'gesture';
 
-export type GraphicsQuality = 'low' | 'medium' | 'high' | 'ultra';
+export type GraphicsQuality = 'low' | 'medium' | 'high';
 
 export type PlayerAction = 'left' | 'right' | 'jump' | 'slide';
 
@@ -46,9 +43,16 @@ export type PowerUpType =
   | 'magnet'
   | 'shield'
   | 'boost'
-  | 'double-coins'
   | 'multiplier'
-  | 'revive';
+  | 'health-protection';
+
+export type SpecialEventType =
+  | 'none'
+  | 'monster-chase'
+  | 'narrow-bridge'
+  | 'treasure-vault'
+  | 'bonus-coins'
+  | 'temple-storm';
 
 export interface ActivePowerUpState {
   type: PowerUpType;
@@ -63,6 +67,12 @@ export interface DailyChallengeInfo {
   targetDistance: number;
   rewardCoins: number;
   completed: boolean;
+}
+
+export interface AchievementDef {
+  id: string;
+  title: string;
+  rewardCoins: number;
 }
 
 export const LANE_WIDTH = 2.7;
@@ -88,4 +98,5 @@ export interface RunStats {
   gameMode: GameMode;
   dailyProgressText: string;
   dailyCompletedNow: boolean;
+  activeEventLabel: string;
 }

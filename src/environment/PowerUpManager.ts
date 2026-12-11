@@ -13,11 +13,10 @@ export interface PowerUpPickup {
 
 const POWERUP_META: Record<PowerUpType, { color: string; label: string }> = {
   magnet: { color: '#ff5277', label: 'Coin Magnet' },
-  shield: { color: '#3ee094', label: 'Jade Shield' },
-  boost: { color: '#45e6ff', label: 'Spirit Boost' },
-  'double-coins': { color: '#ffd140', label: '2x Coins' },
+  shield: { color: '#3ee094', label: 'Shield' },
+  boost: { color: '#45e6ff', label: 'Speed Boost' },
   multiplier: { color: '#c47dff', label: '2x Score' },
-  revive: { color: '#fff3a1', label: 'Revive Ankh' },
+  'health-protection': { color: '#ffd140', label: 'Health Protection' },
 };
 
 export class PowerUpManager {
@@ -30,8 +29,8 @@ export class PowerUpManager {
     magnet: 1,
     shield: 1,
     boost: 1,
-    'double-coins': 1,
     multiplier: 1,
+    'health-protection': 1,
   };
 
   private readonly coreGeo = new THREE.OctahedronGeometry(0.46, 0);
@@ -39,7 +38,7 @@ export class PowerUpManager {
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
-    const types: PowerUpType[] = ['magnet', 'shield', 'boost', 'double-coins', 'multiplier', 'revive'];
+    const types: PowerUpType[] = ['magnet', 'shield', 'boost', 'multiplier', 'health-protection'];
 
     for (const type of types) {
       this.pools.set(
@@ -78,11 +77,8 @@ export class PowerUpManager {
       opacity: 0.85,
     });
 
-    const core = new THREE.Mesh(this.coreGeo, coreMat);
-    group.add(core);
-
-    const ring = new THREE.Mesh(this.ringGeo, ringMat);
-    group.add(ring);
+    group.add(new THREE.Mesh(this.coreGeo, coreMat));
+    group.add(new THREE.Mesh(this.ringGeo, ringMat));
 
     this.scene.add(group);
     return { type, mesh: group, x: 0, z: 0, collected: false };
@@ -91,12 +87,11 @@ export class PowerUpManager {
   spawnRandom(lane: LaneIndex, z: number): void {
     const roll = Math.random();
     let type: PowerUpType = 'magnet';
-    if (roll < 0.22) type = 'magnet';
-    else if (roll < 0.44) type = 'shield';
-    else if (roll < 0.62) type = 'boost';
-    else if (roll < 0.8) type = 'double-coins';
-    else if (roll < 0.94) type = 'multiplier';
-    else type = 'revive';
+    if (roll < 0.24) type = 'magnet';
+    else if (roll < 0.48) type = 'shield';
+    else if (roll < 0.68) type = 'boost';
+    else if (roll < 0.86) type = 'multiplier';
+    else type = 'health-protection';
 
     const pickup = this.pools.get(type)!.acquire();
     pickup.x = lane * LANE_WIDTH;
@@ -135,8 +130,9 @@ export class PowerUpManager {
       }
     }
 
-    // Tick active timers
     for (const [type, state] of this.activeEffects.entries()) {
+      // Health protection stays active until consumed by a fatal hit!
+      if (type === 'health-protection') continue;
       state.remaining -= dt;
       if (state.remaining <= 0) {
         this.activeEffects.delete(type);
@@ -147,26 +143,31 @@ export class PowerUpManager {
   }
 
   activate(type: PowerUpType): void {
-    if (type === 'revive') return; // Handled directly by Storage revive tokens
-    const baseDurations: Record<Exclude<PowerUpType, 'revive'>, number> = {
-      magnet: 8.5,
+    const baseDurations: Record<PowerUpType, number> = {
+      magnet: 9.0,
       shield: 12.0,
       boost: 4.5,
-      'double-coins': 10.0,
-      multiplier: 10.0,
+      multiplier: 10.5,
+      'health-protection': 999,
     };
     const level = this.upgradeLevels[type] ?? 1;
-    const duration = baseDurations[type] + (level - 1) * 1.8;
+    const duration = type === 'health-protection' ? 999 : baseDurations[type] + (level - 1) * 1.8;
     this.activeEffects.set(type, { type, remaining: duration, duration });
   }
 
-  consumeShield(): boolean {
-    if (!this.activeEffects.has('shield')) return false;
-    this.activeEffects.delete('shield');
-    return true;
+  consumeProtection(): 'shield' | 'health-protection' | null {
+    if (this.activeEffects.has('shield')) {
+      this.activeEffects.delete('shield');
+      return 'shield';
+    }
+    if (this.activeEffects.has('health-protection')) {
+      this.activeEffects.delete('health-protection');
+      return 'health-protection';
+    }
+    return null;
   }
 
-  isActive(type: Exclude<PowerUpType, 'revive'>): boolean {
+  isActive(type: PowerUpType): boolean {
     return this.activeEffects.has(type);
   }
 

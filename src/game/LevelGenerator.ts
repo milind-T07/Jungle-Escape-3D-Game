@@ -25,7 +25,12 @@ export class LevelGenerator {
     this.lastPatternTag = '';
   }
 
-  populateChunk(chunk: LevelChunk, diff: DifficultyState, mode: GameMode): void {
+  populateChunk(
+    chunk: LevelChunk,
+    diff: DifficultyState,
+    mode: GameMode,
+    activeEvent: 'none' | 'monster-chase' | 'narrow-bridge' | 'treasure-vault' | 'bonus-coins' | 'temple-storm'
+  ): void {
     this.generatedChunks += 1;
     const centerZ = chunk.startZ - 13;
 
@@ -35,22 +40,40 @@ export class LevelGenerator {
       return;
     }
 
-    // Full-width chasm chunk: spawn guiding jump coin arc + occasional high gem
+    // Treasure vault & bonus coin sections
+    if (activeEvent === 'treasure-vault' || activeEvent === 'bonus-coins') {
+      for (const lane of LANES) {
+        this.coins.spawnLine(lane, chunk.startZ - 4, 5, 2.2, 0.95);
+      }
+      this.coins.spawnArtifact(0, chunk.startZ - 16, 1.4);
+      this.coins.spawnGem(-1, chunk.startZ - 19, 1.2);
+      this.coins.spawnGem(1, chunk.startZ - 19, 1.2);
+      return;
+    }
+
+    // Narrow bridge challenge: center lane focus with side hazards & reward coins
+    if (activeEvent === 'narrow-bridge') {
+      this.obstacles.spawn('broken-bridge', -1, chunk.startZ - 7);
+      this.obstacles.spawn('broken-bridge', 1, chunk.startZ - 7);
+      this.coins.spawnLine(0, chunk.startZ - 4, 6, 2.2, 0.95);
+      this.obstacles.spawn('fire-trap', 0, chunk.startZ - 18);
+      this.coins.spawnJumpArc(0, chunk.startZ - 18, 2.55, 3);
+      return;
+    }
+
+    // Full-width chasm chunk: spawn guiding jump coin arc
     if (chunk.hasFullGap) {
       const lane = LANES[Math.floor(Math.random() * LANES.length)];
       this.coins.spawnJumpArc(lane, centerZ, 2.75, 5);
       return;
     }
 
-    // Wave 1 (always spaced with ample reaction room)
     this.spawnWave(chunk.startZ - 6.8, diff, mode);
 
-    // Wave 2 spawns cleanly ~12.5m further ahead when obstacleFrequency scales up
     if (Math.random() < diff.obstacleFrequency) {
       this.spawnWave(chunk.startZ - 19.5, diff, mode);
     }
 
-    // Power-up spawning
     const powerChance = mode === 'coin-rush' ? 0.34 : 0.16;
     if (this.generatedChunks > 3 && Math.random() < powerChance) {
       const pLane = LANES[Math.floor(Math.random() * LANES.length)];
