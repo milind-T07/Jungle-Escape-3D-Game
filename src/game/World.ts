@@ -449,11 +449,12 @@ function createSkyboxTexture(): THREE.CanvasTexture {
   canvas.height = size * 3;
   const ctx = canvas.getContext('2d')!;
 
-  // Draw sky gradient (procedural clouds would go here for more realism)
-  for (let y = 0; y < size * 2; y++) {
-    for (let x = 0; x < size * 4; x++) {
-      ctx.fillRect(x, y, 1, 1);
-    }
+  // Create sky gradient texture
+  for (let y = 0; y < canvas.height; y++) {
+    const t = y / canvas.height;
+    const color = new THREE.Color(0x0f2726).lerp(new THREE.Color(0x1a332a), t);
+    ctx.fillStyle = color.getStyle();
+    ctx.fillRect(0, y, canvas.width, 1);
   }
 
   const texture = new THREE.CanvasTexture(canvas);
