@@ -35,6 +35,38 @@ export interface ObstacleInstance {
   label: string;
 }
 
+// Helper function to create wood grain normal map for realistic surface detail
+function createWoodGrainNormalMap(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d')!;
+  const imageData = ctx.createImageData(64, 64);
+  const data = imageData.data;
+
+  for (let i = 0; i < 64 * 64; i++) {
+    const idx = i * 4;
+    const y = idx / (4 * 64);
+    const x = (idx % 64);
+    const grain = Math.sin(x * 0.15 + y * 3) * 30;
+    const nx = grain;
+    const ny = Math.sin(x * 0.05) * 15;
+    const nz = 200 + Math.abs(grain) * 0.5;
+    data[idx] = 128 + nx;
+    data[idx + 1] = 128 + ny;
+    data[idx + 2] = nz;
+    data[idx + 3] = 255;
+  }
+
+  ctx.putImageData(imageData, 0, 0);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3, 3);
+  return tex;
+}
+
 export class ObstacleManager {
   private readonly scene: THREE.Scene;
   private readonly assets: SharedAssets;
@@ -61,8 +93,17 @@ export class ObstacleManager {
   private readonly waveGeo = new THREE.BoxGeometry(2.5, 0.95, 1.25);
   private readonly treeLogGeo = new THREE.CylinderGeometry(0.42, 0.54, 4.6, 8);
 
-  private readonly trapRedMat = new THREE.MeshStandardMaterial({ color: '#7a251c', roughness: 0.75, metalness: 0.2 });
-  private readonly woodBarrierMat = new THREE.MeshStandardMaterial({ color: '#6e4726', roughness: 0.9 });
+  private readonly trapRedMat = new THREE.MeshStandardMaterial({
+    color: '#7a251c',
+    roughness: 0.75,
+    metalness: 0.2,
+  });
+  private readonly woodBarrierMat = new THREE.MeshStandardMaterial({
+    color: '#6e4726',
+    roughness: 0.9,
+    normalMap: createWoodGrainNormalMap(),
+    normalScale: new THREE.Vector2(0.3, 0.3),
+  });
   private readonly crackedMat = new THREE.MeshStandardMaterial({
     color: '#8c4b27',
     emissive: '#591b06',

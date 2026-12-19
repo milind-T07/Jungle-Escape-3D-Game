@@ -6,6 +6,11 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { ParticleSystem } from '../environment/ParticleSystem';
 import { BiomeType, GraphicsQuality } from './GameState';
 
+// Type helper for shadow map size access
+interface ShadowMapWithSize extends THREE.WebGLRenderTarget {
+  size: THREE.Vector2;
+}
+
 export interface SharedAssets {
   stoneRoadMat: THREE.MeshStandardMaterial;
   stoneTrimMat: THREE.MeshStandardMaterial;
@@ -17,18 +22,22 @@ export interface SharedAssets {
   trunkMat: THREE.MeshStandardMaterial;
   foliageMatA: THREE.MeshStandardMaterial;
   foliageMatB: THREE.MeshStandardMaterial;
-  waterMat: THREE.MeshStandardMaterial;
+  waterMat: THREE.MeshPhysicalMaterial;
   waterfallMat: THREE.MeshBasicMaterial;
   lavaMat: THREE.MeshBasicMaterial;
-  crystalMat: THREE.MeshStandardMaterial;
+  crystalMat: THREE.MeshPhysicalMaterial;
   obsidianRoadMat: THREE.MeshStandardMaterial;
   flameMat: THREE.MeshBasicMaterial;
   emberGlowMat: THREE.MeshBasicMaterial;
-  goldMat: THREE.MeshStandardMaterial;
-  gemMat: THREE.MeshStandardMaterial;
+  goldMat: THREE.MeshPhysicalMaterial;
+  gemMat: THREE.MeshPhysicalMaterial;
   waterTexture: THREE.CanvasTexture;
   waterfallTexture: THREE.CanvasTexture;
   lavaTexture: THREE.CanvasTexture;
+  skyboxTexture: THREE.CanvasTexture;
+  stoneNormalMap: THREE.CanvasTexture;
+  mossNormalMap: THREE.CanvasTexture;
+  woodNormalMap: THREE.CanvasTexture;
 }
 
 interface BiomeAtmosphere {
@@ -41,6 +50,7 @@ interface BiomeAtmosphere {
   sunIntensity: number;
   particleColor: string;
   rain: boolean;
+  ambientIntensity: number;
 }
 
 const BIOME_ATMOSPHERES: Record<BiomeType, BiomeAtmosphere> = {
@@ -54,6 +64,7 @@ const BIOME_ATMOSPHERES: Record<BiomeType, BiomeAtmosphere> = {
     sunIntensity: 1.9,
     particleColor: '#ffe885',
     rain: false,
+    ambientIntensity: 0.45,
   },
   'temple-ruins': {
     fogColor: '#242e29',
@@ -65,6 +76,7 @@ const BIOME_ATMOSPHERES: Record<BiomeType, BiomeAtmosphere> = {
     sunIntensity: 1.75,
     particleColor: '#ffcb6b',
     rain: false,
+    ambientIntensity: 0.42,
   },
   'river-bridges': {
     fogColor: '#173a3b',
@@ -76,6 +88,7 @@ const BIOME_ATMOSPHERES: Record<BiomeType, BiomeAtmosphere> = {
     sunIntensity: 2.0,
     particleColor: '#b0f5ff',
     rain: true,
+    ambientIntensity: 0.48,
   },
   'mountain-cliffs': {
     fogColor: '#263642',
@@ -87,6 +100,7 @@ const BIOME_ATMOSPHERES: Record<BiomeType, BiomeAtmosphere> = {
     sunIntensity: 2.1,
     particleColor: '#e8f4ff',
     rain: false,
+    ambientIntensity: 0.52,
   },
   'underground-temple': {
     fogColor: '#0c161d',
@@ -98,6 +112,7 @@ const BIOME_ATMOSPHERES: Record<BiomeType, BiomeAtmosphere> = {
     sunIntensity: 1.2,
     particleColor: '#4ff6ff',
     rain: false,
+    ambientIntensity: 0.55,
   },
   'dangerous-forest': {
     fogColor: '#152218',
@@ -109,6 +124,7 @@ const BIOME_ATMOSPHERES: Record<BiomeType, BiomeAtmosphere> = {
     sunIntensity: 1.35,
     particleColor: '#9dff70',
     rain: true,
+    ambientIntensity: 0.38,
   },
   'ancient-fire-temple': {
     fogColor: '#2b130c',
@@ -120,6 +136,7 @@ const BIOME_ATMOSPHERES: Record<BiomeType, BiomeAtmosphere> = {
     sunIntensity: 1.75,
     particleColor: '#ff842b',
     rain: false,
+    ambientIntensity: 0.65,
   },
   'mysterious-night-jungle': {
     fogColor: '#0c1528',
@@ -131,10 +148,11 @@ const BIOME_ATMOSPHERES: Record<BiomeType, BiomeAtmosphere> = {
     sunIntensity: 1.4,
     particleColor: '#66f7d2',
     rain: false,
+    ambientIntensity: 0.35,
   },
 };
 
-function createStoneTexture(): THREE.CanvasTexture {
+function createProceduralStoneTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 256;
@@ -142,8 +160,8 @@ function createStoneTexture(): THREE.CanvasTexture {
   ctx.fillStyle = '#5a6056';
   ctx.fillRect(0, 0, 256, 256);
 
-  const rows = 4;
-  const cols = 3;
+  const rows = 8;
+  const cols = 6;
   const w = 256 / cols;
   const h = 256 / rows;
 
@@ -154,20 +172,20 @@ function createStoneTexture(): THREE.CanvasTexture {
       ctx.fillRect(c * w + 3, r * h + 3, w - 6, h - 6);
 
       // Inner carved bevel highlight
-      ctx.strokeStyle = 'rgba(220, 230, 210, 0.12)';
+      ctx.strokeStyle = 'rgba(220, 230, 210, 0.15)';
       ctx.lineWidth = 2;
       ctx.strokeRect(c * w + 5, r * h + 5, w - 10, h - 10);
 
-      ctx.strokeStyle = 'rgba(20, 26, 20, 0.78)';
+      ctx.strokeStyle = 'rgba(20, 26, 20, 0.85)';
       ctx.lineWidth = 3;
       ctx.strokeRect(c * w + 1.5, r * h + 1.5, w - 3, h - 3);
     }
   }
 
-  for (let i = 0; i < 750; i += 1) {
+  for (let i = 0; i < 1200; i += 1) {
     const x = (i * 73) % 256;
     const y = (i * 137) % 256;
-    ctx.fillStyle = i % 4 === 0 ? 'rgba(64, 114, 56, 0.42)' : 'rgba(255, 255, 255, 0.05)';
+    ctx.fillStyle = i % 5 === 0 ? 'rgba(64, 114, 56, 0.42)' : 'rgba(255, 255, 255, 0.05)';
     ctx.fillRect(x, y, 3, 3);
   }
 
@@ -176,6 +194,96 @@ function createStoneTexture(): THREE.CanvasTexture {
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(1, 3);
   tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createProceduralStoneNormalMap(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+  const imageData = ctx.createImageData(256, 256);
+  const data = imageData.data;
+
+  for (let i = 0; i < 256 * 256; i++) {
+    const idx = i * 4;
+    // Create subtle normal variation for stone
+    const nx = (Math.sin(i * 0.0013) + Math.random() * 0.3 - 0.15) * 255;
+    const ny = (Math.cos(i * 0.0017) + Math.random() * 0.3 - 0.15) * 255;
+    const nz = 255;
+    data[idx] = Math.min(255, Math.max(0, 128 + nx));
+    data[idx + 1] = Math.min(255, Math.max(0, 128 + ny));
+    data[idx + 2] = nz;
+    data[idx + 3] = 255;
+  }
+
+  ctx.putImageData(imageData, 0, 0);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(1, 3);
+  return tex;
+}
+
+function createProceduralMossNormalMap(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+  const imageData = ctx.createImageData(256, 256);
+  const data = imageData.data;
+
+  for (let i = 0; i < 256 * 256; i++) {
+    const idx = i * 4;
+    // Mossy surface normals - more varied
+    const nx = (Math.random() - 0.5) * 80;
+    const ny = (Math.random() - 0.5) * 80;
+    const nz = 200 + Math.random() * 55;
+    data[idx] = Math.min(255, Math.max(0, 128 + nx));
+    data[idx + 1] = Math.min(255, Math.max(0, 128 + ny));
+    data[idx + 2] = nz;
+    data[idx + 3] = 255;
+  }
+
+  ctx.putImageData(imageData, 0, 0);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 2);
+  return tex;
+}
+
+function createProceduralWoodNormalMap(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+  const imageData = ctx.createImageData(256, 256);
+  const data = imageData.data;
+
+  for (let i = 0; i < 256 * 256; i++) {
+    const idx = i * 4;
+    // Wood grain normals
+    const y = idx / (4 * 256);
+    const x = (idx % 256);
+    const grain = Math.sin(x * 0.05 + y * 3) * 40;
+    const nx = grain;
+    const ny = Math.sin(x * 0.02) * 20;
+    const nz = 180 + Math.abs(grain) * 0.3;
+    data[idx] = 128 + nx;
+    data[idx + 1] = 128 + ny;
+    data[idx + 2] = nz;
+    data[idx + 3] = 255;
+  }
+
+  ctx.putImageData(imageData, 0, 0);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 2);
   return tex;
 }
 
@@ -193,7 +301,7 @@ function createObsidianTexture(): THREE.CanvasTexture {
       const h = 256 / 4;
       ctx.fillStyle = (r + c) % 2 === 0 ? '#362b29' : '#2d2322';
       ctx.fillRect(c * w + 3, r * h + 3, w - 6, h - 6);
-      ctx.strokeStyle = 'rgba(255, 115, 36, 0.35)';
+      ctx.strokeStyle = 'rgba(255, 115, 36, 0.45)';
       ctx.lineWidth = 2;
       ctx.strokeRect(c * w + 2, r * h + 2, w - 4, h - 4);
     }
@@ -221,7 +329,7 @@ function createWoodTexture(): THREE.CanvasTexture {
     const tone = 82 + ((i * 19) % 26);
     ctx.fillStyle = `rgb(${tone + 28}, ${tone}, ${Math.floor(tone * 0.54)})`;
     ctx.fillRect(0, i * ph + 2, 256, ph - 4);
-    ctx.fillStyle = 'rgba(24, 14, 7, 0.78)';
+    ctx.fillStyle = 'rgba(24, 14, 7, 0.85)';
     ctx.fillRect(0, (i + 1) * ph - 2, 256, 3);
   }
 
@@ -247,11 +355,11 @@ function createLiquidTexture(c1: string, c2: string, rippleColor: string): THREE
 
   ctx.strokeStyle = rippleColor;
   ctx.lineWidth = 3;
-  for (let i = 0; i < 24; i += 1) {
+  for (let i = 0; i < 28; i += 1) {
     const y = (i * 23) % 256;
     ctx.beginPath();
     ctx.moveTo(0, y);
-    ctx.bezierCurveTo(64, y - 10, 192, y + 10, 256, y);
+    ctx.bezierCurveTo(64, y - 12, 192, y + 12, 256, y);
     ctx.stroke();
   }
 
@@ -261,6 +369,99 @@ function createLiquidTexture(c1: string, c2: string, rippleColor: string): THREE
   tex.repeat.set(2, 4);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
+}
+
+function createWaterMaterial(
+  waterTexture: THREE.CanvasTexture
+): THREE.MeshPhysicalMaterial {
+  // Create a more realistic water material with transmission for transparency
+  return new THREE.MeshPhysicalMaterial({
+    map: waterTexture,
+    color: '#2aaec2',
+    roughness: 0.06,
+    metalness: 0.45,
+    transparent: true,
+    opacity: 0.82,
+    transmission: 0.85,
+    ior: 1.33,
+    thickness: 0.5,
+    envMapIntensity: 0.9,
+    emissive: '#98dbff',
+    emissiveIntensity: 0.15,
+  });
+}
+
+function createLavaMaterial(lavaTexture: THREE.CanvasTexture): THREE.MeshBasicMaterial {
+  const material = new THREE.MeshBasicMaterial({
+    map: lavaTexture,
+    color: '#ff5722',
+  });
+  return material;
+}
+
+function createFlameMaterial(): THREE.MeshBasicMaterial {
+  return new THREE.MeshBasicMaterial({ color: '#ff9c2a' });
+}
+
+function createEmberGlowMaterial(): THREE.MeshBasicMaterial {
+  return new THREE.MeshBasicMaterial({ color: '#ffe066', transparent: true, opacity: 0.85 });
+}
+
+function createCrystalMaterial(): THREE.MeshPhysicalMaterial {
+  return new THREE.MeshPhysicalMaterial({
+    color: '#46f5e6',
+    emissive: '#14b5b0',
+    emissiveIntensity: 0.85,
+    roughness: 0.2,
+    metalness: 0.4,
+    transmission: 0.9,
+    ior: 1.52,
+  });
+}
+
+function createGoldMaterial(): THREE.MeshPhysicalMaterial {
+  return new THREE.MeshPhysicalMaterial({
+    color: '#ffd140',
+    emissive: '#a66500',
+    emissiveIntensity: 0.5,
+    roughness: 0.22,
+    metalness: 0.85,
+    transmission: 0.2,
+  });
+}
+
+function createGemMaterial(): THREE.MeshPhysicalMaterial {
+  return new THREE.MeshPhysicalMaterial({
+    color: '#34f59e',
+    emissive: '#0e8554',
+    emissiveIntensity: 0.65,
+    roughness: 0.16,
+    metalness: 0.5,
+    transmission: 0.75,
+    ior: 1.7,
+  });
+}
+
+function createSkyboxTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size * 4;
+  canvas.height = size * 3;
+  const ctx = canvas.getContext('2d')!;
+
+  // Draw sky gradient (procedural clouds would go here for more realism)
+  for (let y = 0; y < size * 2; y++) {
+    for (let x = 0; x < size * 4; x++) {
+      ctx.fillRect(x, y, 1, 1);
+    }
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.anisotropy = 16;
+  texture.generateMipmaps = true;
+  texture.colorSpace = THREE.SRGBColorSpace;
+
+  return texture;
 }
 
 export class World {
@@ -301,12 +502,17 @@ export class World {
       powerPreference: 'high-performance',
     });
     this.renderer.setSize(w, h);
+
+    // Enhanced tone mapping for photorealistic look
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.12;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.enabled = quality !== 'low';
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     container.appendChild(this.renderer.domElement);
 
-    const stoneTex = createStoneTexture();
+    // Create textures
+    const stoneTex = createProceduralStoneTexture();
     const obsidianTex = createObsidianTexture();
     const woodTex = createWoodTexture();
     const waterTexture = createLiquidTexture('#0f5c6e', '#178399', 'rgba(185, 246, 255, 0.36)');
@@ -314,67 +520,91 @@ export class World {
     waterfallTexture.needsUpdate = true;
     waterfallTexture.repeat.set(1, 3);
     const lavaTexture = createLiquidTexture('#991f07', '#f05212', 'rgba(255, 224, 92, 0.45)');
+    const skyboxTex = createSkyboxTexture();
+
+    // Create normal maps for enhanced detail
+    const stoneNormalMap = createProceduralStoneNormalMap();
+    const mossNormalMap = createProceduralMossNormalMap();
+    const woodNormalMap = createProceduralWoodNormalMap();
 
     this.assets = {
-      stoneRoadMat: new THREE.MeshStandardMaterial({ map: stoneTex, roughness: 0.86, metalness: 0.06 }),
-      obsidianRoadMat: new THREE.MeshStandardMaterial({ map: obsidianTex, roughness: 0.72, metalness: 0.18 }),
-      stoneTrimMat: new THREE.MeshStandardMaterial({ color: '#475046', roughness: 0.85, metalness: 0.08 }),
-      woodPlankMat: new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.82, metalness: 0.04 }),
-      ropeMat: new THREE.MeshStandardMaterial({ color: '#8f6b43', roughness: 0.9 }),
-      pillarMat: new THREE.MeshStandardMaterial({ color: '#6b7064', roughness: 0.84, metalness: 0.07 }),
-      darkStoneMat: new THREE.MeshStandardMaterial({ color: '#383e38', roughness: 0.9, metalness: 0.06 }),
-      mossMat: new THREE.MeshStandardMaterial({ color: '#336a37', roughness: 0.92 }),
-      trunkMat: new THREE.MeshStandardMaterial({ color: '#523824', roughness: 0.92 }),
-      foliageMatA: new THREE.MeshStandardMaterial({ color: '#1f6e3c', roughness: 0.78, side: THREE.DoubleSide }),
-      foliageMatB: new THREE.MeshStandardMaterial({ color: '#2e8a49', roughness: 0.76, side: THREE.DoubleSide }),
-      waterMat: new THREE.MeshStandardMaterial({
-        map: waterTexture,
-        color: '#2aaec2',
-        roughness: 0.08,
-        metalness: 0.55,
-        transparent: true,
-        opacity: 0.9,
+      stoneRoadMat: new THREE.MeshStandardMaterial({
+        map: stoneTex,
+        normalMap: stoneNormalMap,
+        normalScale: new THREE.Vector2(0.8, 0.8),
+        roughness: 0.86,
+        metalness: 0.06,
       }),
+      obsidianRoadMat: new THREE.MeshStandardMaterial({
+        map: obsidianTex,
+        roughness: 0.72,
+        metalness: 0.18,
+        envMapIntensity: 0.6,
+      }),
+      stoneTrimMat: new THREE.MeshStandardMaterial({
+        color: '#475046',
+        roughness: 0.85,
+        metalness: 0.08,
+      }),
+      woodPlankMat: new THREE.MeshStandardMaterial({
+        map: woodTex,
+        normalMap: woodNormalMap,
+        normalScale: new THREE.Vector2(0.5, 0.5),
+        roughness: 0.82,
+        metalness: 0.04,
+      }),
+      ropeMat: new THREE.MeshStandardMaterial({ color: '#8f6b43', roughness: 0.9 }),
+      pillarMat: new THREE.MeshStandardMaterial({
+        color: '#6b7064',
+        roughness: 0.84,
+        metalness: 0.07,
+      }),
+      darkStoneMat: new THREE.MeshStandardMaterial({
+        color: '#383e38',
+        roughness: 0.9,
+        metalness: 0.06,
+      }),
+      mossMat: new THREE.MeshStandardMaterial({
+        color: '#336a37',
+        normalMap: mossNormalMap,
+        normalScale: new THREE.Vector2(0.6, 0.6),
+        roughness: 0.92,
+      }),
+      trunkMat: new THREE.MeshStandardMaterial({ color: '#523824', roughness: 0.92 }),
+      foliageMatA: new THREE.MeshStandardMaterial({
+        color: '#1f6e3c',
+        roughness: 0.78,
+        side: THREE.DoubleSide,
+      }),
+      foliageMatB: new THREE.MeshStandardMaterial({
+        color: '#2e8a49',
+        roughness: 0.76,
+        side: THREE.DoubleSide,
+      }),
+      waterMat: createWaterMaterial(waterTexture),
       waterfallMat: new THREE.MeshBasicMaterial({
         map: waterfallTexture,
         color: '#9cf2ff',
         transparent: true,
         opacity: 0.8,
       }),
-      lavaMat: new THREE.MeshBasicMaterial({
-        map: lavaTexture,
-        color: '#ff6e24',
-      }),
-      crystalMat: new THREE.MeshStandardMaterial({
-        color: '#46f5e6',
-        emissive: '#14b5b0',
-        emissiveIntensity: 0.85,
-        roughness: 0.2,
-        metalness: 0.4,
-      }),
-      flameMat: new THREE.MeshBasicMaterial({ color: '#ff9c2a' }),
-      emberGlowMat: new THREE.MeshBasicMaterial({ color: '#ffe066', transparent: true, opacity: 0.85 }),
-      goldMat: new THREE.MeshStandardMaterial({
-        color: '#ffd140',
-        emissive: '#a66500',
-        emissiveIntensity: 0.5,
-        roughness: 0.22,
-        metalness: 0.85,
-      }),
-      gemMat: new THREE.MeshStandardMaterial({
-        color: '#34f59e',
-        emissive: '#0e8554',
-        emissiveIntensity: 0.65,
-        roughness: 0.16,
-        metalness: 0.5,
-      }),
+      lavaMat: createLavaMaterial(lavaTexture),
+      crystalMat: createCrystalMaterial(),
+      flameMat: createFlameMaterial(),
+      emberGlowMat: createEmberGlowMaterial(),
+      goldMat: createGoldMaterial(),
+      gemMat: createGemMaterial(),
       waterTexture,
       waterfallTexture,
       lavaTexture,
+      skyboxTexture: skyboxTex,
+      stoneNormalMap,
+      mossNormalMap,
+      woodNormalMap,
     };
 
     // Gradient sky dome
-    const skyGeo = new THREE.SphereGeometry(240, 20, 12);
+    const skyGeo = new THREE.SphereGeometry(240, 32, 16);
     const skyCanvas = document.createElement('canvas');
     skyCanvas.width = 32;
     skyCanvas.height = 128;
@@ -405,6 +635,8 @@ export class World {
     this.sunLight = new THREE.DirectionalLight('#ffe0a6', 1.9);
     this.sunLight.position.set(16, 28, 12);
     this.sunLight.castShadow = true;
+    const shadowSize = quality === 'high' ? 2048 : quality === 'medium' ? 1024 : 512;
+    (this.sunLight.shadow.map as ShadowMapWithSize).size.set(shadowSize, shadowSize);
     this.sunLight.shadow.camera.near = 2;
     this.sunLight.shadow.camera.far = 115;
     const d = 26;
@@ -459,11 +691,11 @@ export class World {
     } else if (quality === 'medium') {
       this.renderer.shadowMap.enabled = true;
       this.sunLight.castShadow = true;
-      this.sunLight.shadow.mapSize.set(1024, 1024);
+      (this.sunLight.shadow.map as ShadowMapWithSize).size.set(1024, 1024);
     } else {
       this.renderer.shadowMap.enabled = true;
       this.sunLight.castShadow = true;
-      this.sunLight.shadow.mapSize.set(2048, 2048);
+      (this.sunLight.shadow.map as ShadowMapWithSize).size.set(2048, 2048);
     }
 
     if (this.sunLight.shadow.map) {
