@@ -151,10 +151,11 @@ export function createSkyboxTexture(): THREE.CanvasTexture {
   const ctx = canvas.getContext('2d')!;
 
   // Create smooth gradient
-  for (let y = 0; y < size * 2; y++) {
-    for (let x = 0; x < size * 4; x++) {
-      ctx.fillRect(x, y, 1, 1);
-    }
+  for (let y = 0; y < canvas.height; y++) {
+    const t = y / canvas.height;
+    const color = new THREE.Color(0x0f2726).lerp(new THREE.Color(0x1a332a), t);
+    ctx.fillStyle = color.getStyle();
+    ctx.fillRect(0, y, canvas.width, 1);
   }
 
   const texture = new THREE.CanvasTexture(canvas);
