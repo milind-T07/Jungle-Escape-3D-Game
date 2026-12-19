@@ -6,11 +6,6 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { ParticleSystem } from '../environment/ParticleSystem';
 import { BiomeType, GraphicsQuality } from './GameState';
 
-// Type helper for shadow map size access
-interface ShadowMapWithSize extends THREE.WebGLRenderTarget {
-  size: THREE.Vector2;
-}
-
 export interface SharedAssets {
   stoneRoadMat: THREE.MeshStandardMaterial;
   stoneTrimMat: THREE.MeshStandardMaterial;
@@ -637,7 +632,7 @@ export class World {
     this.sunLight.position.set(16, 28, 12);
     this.sunLight.castShadow = true;
     const shadowSize = quality === 'high' ? 2048 : quality === 'medium' ? 1024 : 512;
-    (this.sunLight.shadow.map as ShadowMapWithSize).size.set(shadowSize, shadowSize);
+    this.sunLight.shadow.mapSize.set(shadowSize, shadowSize);
     this.sunLight.shadow.camera.near = 2;
     this.sunLight.shadow.camera.far = 115;
     const d = 26;
@@ -692,11 +687,11 @@ export class World {
     } else if (quality === 'medium') {
       this.renderer.shadowMap.enabled = true;
       this.sunLight.castShadow = true;
-      (this.sunLight.shadow.map as ShadowMapWithSize).size.set(1024, 1024);
+      this.sunLight.shadow.mapSize.set(1024, 1024);
     } else {
       this.renderer.shadowMap.enabled = true;
       this.sunLight.castShadow = true;
-      (this.sunLight.shadow.map as ShadowMapWithSize).size.set(2048, 2048);
+      this.sunLight.shadow.mapSize.set(2048, 2048);
     }
 
     if (this.sunLight.shadow.map) {
